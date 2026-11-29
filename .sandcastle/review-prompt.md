@@ -19,3 +19,9 @@ Once both review axes have reported:
 </review-summary>
 
 Then output <promise>COMPLETE</promise>.
+
+`GH_TOKEN` inside the sandbox is a GitHub App installation token minted once when the
+run started, and it expires one hour after it was minted. If `gh issue view` answers
+401, the token has expired: say so in your output and do not output
+<promise>COMPLETE</promise> — without the issue text you cannot check the spec, and a
+review that never read it would only waste the next session.
