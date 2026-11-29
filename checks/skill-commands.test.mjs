@@ -261,6 +261,20 @@ test('an escaped pipe is a literal, not a shell operator', () => {
   assert.deepEqual(namedFlags(text, 'toon'), [{ command: ['send', 'y'], flag: '--fee' }]);
 });
 
+test('a shell input redirection does not hide the operators after it', () => {
+  assert.deepEqual(namedFlags('`toon send < payload.json | jq --raw-output .`', 'toon'), []);
+  assert.deepEqual(namedFlags('`toon send <<EOF | jq --raw-output .`', 'toon'), []);
+  assert.deepEqual(namedFlags('`toon send <<< hi | jq --raw-output .`', 'toon'), []);
+  assert.deepEqual(namedFlags('`toon send < in.txt && other --bogus`', 'toon'), []);
+  assert.deepEqual(namedFlags('`toon send < in.txt | toon tip send --yes`', 'toon'), [
+    { command: ['tip', 'send'], flag: '--yes' },
+  ]);
+  assert.deepEqual(namedCommands('`toon send < in.txt | toon tip send --yes`', 'toon'), [
+    ['send'],
+    ['tip', 'send'],
+  ]);
+});
+
 test('a made-up flag after a placeholder pipe fails, instead of hiding from the check', async () => {
   const root = repo({
     'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md': sendingWithToonCli(

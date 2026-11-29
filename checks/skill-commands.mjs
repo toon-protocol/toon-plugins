@@ -132,11 +132,32 @@ function withoutComment(line) {
  * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. An operator
  * counts only outside quotes and outside a `<...>` placeholder, where `|` means "or" (as in
  * `<npub|hex>`) and a backslash quotes the next character, so a flag after one is still the
- * command's.
+ * command's. A `<` opens a placeholder only when a `>` closes it in the same token; a shell
+ * input redirection (`< file`, `<<EOF`, `<<< str`) is not one, so the operators after it
+ * still split.
  *
  * @param {string} line
  * @returns {string[]}
  */
+/**
+ * Whether the `<` at `i` opens a `<...>` placeholder: a `>` closes it later in the same
+ * token. A shell input redirection has none — `< file` is followed by whitespace, `<<EOF`
+ * and `<<< str` by another `<`, and `< in.txt` never closes — so it is not a placeholder
+ * and must not hide the shell operators after it. A backslash quotes the next character.
+ *
+ * @param {string} text
+ * @param {number} i
+ */
+function opensPlaceholder(text, i) {
+  for (let j = i + 1; j < text.length; j += 1) {
+    const next = text[j];
+    if (next === '>') return true;
+    if (next === '<' || /\s/.test(next)) return false;
+    if (next === '\\') j += 1;
+  }
+  return false;
+}
+
 function shellCommands(line) {
   const parts = [];
   let start = 0;
@@ -148,7 +169,7 @@ function shellCommands(line) {
     if (quote === null && (char === "'" || char === '"')) { quote = char; continue; }
     if (char === quote) { quote = null; continue; }
     if (quote !== null) continue;
-    if (char === '<') { depth += 1; continue; }
+    if (char === '<' && opensPlaceholder(line, i)) { depth += 1; continue; }
     if (char === '>') { depth = Math.max(0, depth - 1); continue; }
     if (depth > 0) continue;
     const two = line.slice(i, i + 2);
@@ -242,7 +263,8 @@ function ownWords(rest) {
  * The first shell operator in `word` that is really one, with the quote open after the word
  * and the `<...>` depth after it: an operator counts only outside quotes and outside a
  * `<...>` placeholder, where `|` means "or" (as in `<npub|hex>`). A backslash quotes the next
- * character, as in `quoteAfter`.
+ * character. A `<` opens a placeholder only when a `>` closes it in the same word, as in
+ * `shellCommands`.
  *
  * @param {string} word
  * @param {string | null} open
@@ -257,28 +279,11 @@ function scanWord(word, open, depth) {
     if (quote === null && (char === "'" || char === '"')) { quote = char; continue; }
     if (char === quote) { quote = null; continue; }
     if (quote !== null) continue;
-    if (char === '<') { level += 1; continue; }
+    if (char === '<' && opensPlaceholder(word, i)) { level += 1; continue; }
     if (char === '>') { level = Math.max(0, level - 1); continue; }
     if (level === 0 && /[|&;)]/.test(char)) return { operator: i, quote, depth: level };
   }
   return { operator: -1, quote, depth: level };
-}
-
-/**
- * The quote still open after `word`, given the one open before it: `'` or `"`, or null.
- *
- * @param {string} word
- * @param {string | null} open
- */
-function quoteAfter(word, open) {
-  let quote = open;
-  for (let i = 0; i < word.length; i += 1) {
-    const char = word[i];
-    if (quote !== "'" && char === '\\') i += 1;
-    else if (quote === null && (char === "'" || char === '"')) quote = char;
-    else if (char === quote) quote = null;
-  }
-  return quote;
 }
 
 /**
