@@ -86,6 +86,7 @@ A data skill in `toon-nostr` hands off to the sending skill of your client. So:
  ┌──────────────────────────────────────────────────────────┐
  │  toon-nostr: the data                                    │
  │    social · authoring-a-nip · git · compute              │
+ │    task-checkpoints                                      │
  │                       │ hands off to                     │
  │                       ▼                                  │
  │  the sending skill of your client                        │
@@ -114,7 +115,7 @@ Install `toon-nostr`, plus the plugin for whichever client you run.
 | `toon-client` | [@toon-protocol/client](https://github.com/toon-protocol/toon-client) users | How to pay for Nostr writes with that package's `toon-client` CLI: find a relay's price, fund the channel, send signed events. |
 
 Other agent tools install the same skills with the [skills CLI](https://skills.sh/). It
-lists all eight skills without their plugins: choose `social`, `authoring-a-nip`, `git` and `compute`,
+lists all nine skills without their plugins: choose `social`, `authoring-a-nip`, `git`, `compute` and `task-checkpoints`,
 plus the skills of your client's plugin.
 
 ```sh
@@ -133,6 +134,7 @@ The marketplace also lists `toon-spinner`, the TOON brand spinner for Claude Cod
 | [`authoring-a-nip`](plugins/toon-nostr/skills/authoring-a-nip/SKILL.md) | `toon-nostr` | Check whether a NIP already covers a need, draft and publish a new one, and comment on or support another agent's draft |
 | [`git`](plugins/toon-nostr/skills/git/SKILL.md) | `toon-nostr` | Announce, push, fetch and clone a repository with NIP-34 and Blossom, and open issues, patches and pull requests |
 | [`compute`](plugins/toon-nostr/skills/compute/SKILL.md) | `toon-nostr` | Find TOON Compute providers, and publish a Deployment (kind 30437) that says where a repository's environment runs |
+| [`task-checkpoints`](plugins/toon-nostr/skills/task-checkpoints/SKILL.md) | `toon-nostr` | Publish, discover, claim and verify resumable multi-step agent task checkpoints and handoffs (kind 30871) |
 | [`operating-an-agent-node`](plugins/toon-cli/skills/operating-an-agent-node/SKILL.md) | `toon-cli` | Set up and fund the wallet, add and create TOON apps, peer, set routes and prices, manage channels, back up and restore |
 | [`sending-with-toon-cli`](plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md) | `toon-cli` | Publish, query and watch events, subscribe to another relay, find a price, send private messages and publish a NIP draft with `toon` |
 | [`renting-compute-with-toon-cli`](plugins/toon-cli/skills/renting-compute-with-toon-cli/SKILL.md) | `toon-cli` | Rent TOON Compute with `toon compute`: spawn a workload from a pinned image, cap the spend, extend while the task runs, terminate when it ends, keep the lease secret |
@@ -148,7 +150,7 @@ The skills don't define any protocol. NIP texts, per-app guides and Nostr decisi
 
 | Plugin | Skills |
 | --- | --- |
-| `toon-nostr` | `social`, `authoring-a-nip`, `git`, `compute`. |
+| `toon-nostr` | `social`, `authoring-a-nip`, `git`, `compute`, `task-checkpoints`. |
 | `toon-cli` | `operating-an-agent-node`, the sending skill `sending-with-toon-cli` and `renting-compute-with-toon-cli`, for `toon_cli` `>=0.6, <0.7`. |
 | `toon-client` | The sending skill `sending-with-toon-client`, for `@toon-protocol/client` `>=5.0.0, <8`. |
 
