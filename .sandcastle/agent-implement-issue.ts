@@ -36,6 +36,7 @@ import * as sandcastle from '@ai-hero/sandcastle';
 import { docker } from '@ai-hero/sandcastle/sandboxes/docker';
 import { sandboxSecrets } from './sandbox-secrets.ts';
 import { mintAppToken } from './mint-app-token.ts';
+import { defangClosingReferences } from './review-summary.ts';
 import { fixPrompt, loadGate, runGate } from './run-gate.ts';
 
 const issueNumber: string = (() => {
@@ -311,7 +312,13 @@ async function main() {
         '',
         '## Review',
         '',
-        summary ?? '_The review session wrote no summary. Read its log in the run artifacts._',
+        // Defang closing-keyword references in the summary (#86): the
+        // close-linked-issues workflow greps the whole PR body, so a negated
+        // or fenced "closes #N" in the summary would close that other issue
+        // on merge. The body's own first-line `Closes #N` above is untouched.
+        summary !== null
+          ? defangClosingReferences(summary)
+          : '_The review session wrote no summary. Read its log in the run artifacts._',
         '',
         gate.ran.length > 0
           ? `Gate: ${gate.ran.join(', ')} — passed.`
