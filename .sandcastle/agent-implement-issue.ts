@@ -37,6 +37,7 @@ import { docker } from '@ai-hero/sandcastle/sandboxes/docker';
 import { sandboxSecrets } from './sandbox-secrets.ts';
 import { mintAppToken } from './mint-app-token.ts';
 import { fixPrompt, loadGate, runGate } from './run-gate.ts';
+import { selectOwnPr, type ListedPr } from './own-pr.ts';
 
 const issueNumber: string = (() => {
   const value = process.env.SANDCASTLE_ISSUE_NUMBER?.trim();
@@ -184,11 +185,25 @@ function reviewSummary(stdout: string): string | null {
 
 function openPrFor(head: string): { number: number; url: string } | undefined {
   const prs = JSON.parse(
-    execFileSync('gh', ['pr', 'list', '--head', head, '--state', 'open', '--json', 'number,url'], {
-      encoding: 'utf8',
-    })
-  ) as Array<{ number: number; url: string }>;
-  return prs[0];
+    execFileSync(
+      'gh',
+      [
+        'pr',
+        'list',
+        '--head',
+        head,
+        '--state',
+        'open',
+        '--json',
+        'number,url,baseRefName,isCrossRepository',
+      ],
+      { encoding: 'utf8' }
+    )
+  ) as ListedPr[];
+  // `gh pr list --head` matches the branch name only, so a fork PR from a
+  // same-named branch would otherwise be mistaken for ours. Only our own
+  // PR (same repo, targeting BASE) counts.
+  return selectOwnPr(prs, BASE);
 }
 
 async function main() {
