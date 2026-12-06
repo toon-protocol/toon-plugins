@@ -69,7 +69,7 @@ export function namedCommands(text, binary) {
 /**
  * Every long flag each named command passes, with its command path: `--flag` words after
  * the binary in the same span or line. A flag's value, a placeholder or a short flag is not
- * one.
+ * one. A bracketed optional flag, `[--flag <value>]`, counts as `--flag`.
  *
  * @param {string} text
  * @param {string} binary
@@ -80,6 +80,9 @@ export function namedFlags(text, binary) {
     const command = commandPath(rest);
     const flags = rest
       .split(/\s+/)
+      // An optional flag is written bracketed, `[--flag <value>]`: strip the brackets
+      // so it is checked like its unbracketed form.
+      .map((word) => word.replace(/^\[/, '').replace(/\]$/, ''))
       .map((word) => word.match(/^(--[a-z][a-z0-9-]*)(?:=.*|[.,:]+)?$/)?.[1])
       .filter((flag) => flag !== undefined && flag !== '--help');
     return [...new Set(flags)].map((flag) => ({ command, flag }));
