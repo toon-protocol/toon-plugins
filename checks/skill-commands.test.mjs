@@ -285,6 +285,46 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command after if/elif/while/until or a VAR=value prefix is read too', () => {
+  const text = [
+    'Run `if toon channel status --bogus; then echo done` or `elif toon channel close <id> --force`.',
+    '',
+    '```',
+    'while toon up --bogus; do echo up; done',
+    'until toon up --bogus; do echo up; done',
+    'while ! toon up --bogus; do echo up; done',
+    'TOON_PASSPHRASE_FILE=/run/secret toon up --bogus',
+    'FOO="a b" toon up --bogus',
+    "BAR='c d' toon up --bogus",
+    'if FOO=bar toon up --bogus; then echo up; fi',
+    'if nak event --made-up; then echo no; fi',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [
+    ['channel', 'status'],
+    ['channel', 'close'],
+    ['up'],
+    ['up'],
+    ['up'],
+    ['up'],
+    ['up'],
+    ['up'],
+    ['up'],
+  ]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['channel', 'status'], flag: '--bogus' },
+    { command: ['channel', 'close'], flag: '--force' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
