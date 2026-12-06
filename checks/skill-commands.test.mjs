@@ -458,4 +458,7 @@ test('picks the release asset for the host platform', () => {
 test('fails with a clear message on a platform toon publishes no asset for', () => {
   assert.throws(() => releasePlatform('darwin', 'x64'), /no release asset for macOS on x86_64/);
   assert.throws(() => releasePlatform('win32', 'x64'), /no release asset for win32/);
+  for (const cpu of ['arm', 'ia32', 'ppc64', 's390x', 'riscv64', 'loong64']) {
+    assert.throws(() => releasePlatform('linux', cpu), new RegExp(`no release asset for Linux on ${cpu}`));
+  }
 });
