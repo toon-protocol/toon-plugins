@@ -38,27 +38,35 @@ interface IssueFacts {
   blockedBy: { nodes: { number: number; state: string }[] };
 }
 
+interface IssuePage {
+  number: number;
+  state: string;
+  body: string;
+  labels: { nodes: { name: string }[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } };
+  subIssues: { totalCount: number };
+  blockedBy: {
+    nodes: { number: number; state: string }[];
+    pageInfo: { hasNextPage: boolean; endCursor: string | null };
+  };
+}
+
 function gh(args: string[]): string {
   return execFileSync('gh', args, { encoding: 'utf8' });
 }
 
-const [owner, repo] = (
-  process.env.GITHUB_REPOSITORY ??
-  gh(['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner']).trim()
-).split('/') as [string, string];
-
-function facts(number: number): IssueFacts {
-  const query = `query($owner:String!,$repo:String!,$num:Int!){
+/** One page of an issue's facts: the first 100 labels and blockers, or the next 100 after a cursor. */
+function issuePage(number: number, labelsAfter: string | null, blockedAfter: string | null): IssuePage {
+  const query = `query($owner:String!,$repo:String!,$num:Int!,$labelsAfter:String,$blockedAfter:String){
     repository(owner:$owner,name:$repo){
       issue(number:$num){
         number state body
-        labels(first:50){ nodes{ name } }
+        labels(first:100,after:$labelsAfter){ nodes{ name } pageInfo{ hasNextPage endCursor } }
         subIssues(first:1){ totalCount }
-        blockedBy(first:50){ nodes{ number state } }
+        blockedBy(first:100,after:$blockedAfter){ nodes{ number state } pageInfo{ hasNextPage endCursor } }
       }
     }
   }`;
-  const out = gh([
+  const args = [
     'api',
     'graphql',
     '-f',
@@ -71,8 +79,48 @@ function facts(number: number): IssueFacts {
     `num=${number}`,
     '--jq',
     '.data.repository.issue',
-  ]);
-  return JSON.parse(out) as IssueFacts;
+  ];
+  if (labelsAfter !== null) args.push('-F', `labelsAfter=${labelsAfter}`);
+  if (blockedAfter !== null) args.push('-F', `blockedAfter=${blockedAfter}`);
+  return JSON.parse(gh(args)) as IssuePage;
+}
+
+const [owner, repo] = (
+  process.env.GITHUB_REPOSITORY ??
+  gh(['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner']).trim()
+).split('/') as [string, string];
+
+/**
+ * Every fact the sweep needs about an issue. The labels and blocked-by connections are
+ * paginated in full: reading only the first page would treat a wayfinder label or an open
+ * blocker past the page as absent and select the issue as ready.
+ */
+function facts(number: number): IssueFacts {
+  const first = issuePage(number, null, null);
+  const labels = [...first.labels.nodes];
+  let labelsPage = first.labels.pageInfo;
+  while (labelsPage.hasNextPage) {
+    // Each page re-reads the blockers' first page, which is ignored here.
+    const page = issuePage(number, labelsPage.endCursor, null);
+    labels.push(...page.labels.nodes);
+    labelsPage = page.labels.pageInfo;
+  }
+  const blockedBy = [...first.blockedBy.nodes];
+  let blockedPage = first.blockedBy.pageInfo;
+  while (blockedPage.hasNextPage) {
+    // Each page re-reads the labels' first page, which is ignored here.
+    const page = issuePage(number, null, blockedPage.endCursor);
+    blockedBy.push(...page.blockedBy.nodes);
+    blockedPage = page.blockedBy.pageInfo;
+  }
+  return {
+    number: first.number,
+    state: first.state,
+    body: first.body,
+    labels: { nodes: labels },
+    subIssues: first.subIssues,
+    blockedBy: { nodes: blockedBy },
+  };
 }
 
 /** Issue numbers referenced under a `## Blocked by` heading, up to the next heading. */
