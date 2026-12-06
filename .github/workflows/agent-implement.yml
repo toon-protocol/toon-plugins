@@ -199,6 +199,7 @@ jobs:
       # unlabelled 64-hex key looks like a hash and survives, so don't treat these
       # artifacts as safe to publish a secret through.
       - name: Redact credentials from agent logs
+      id: redact
         if: always()
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
@@ -269,8 +270,11 @@ jobs:
       # The agents' reasoning goes to .sandcastle/logs/, not the step output, so
       # without this a failed run has nothing to diagnose from. The worktree glob
       # picks up a handoff note from a run that was killed before it pushed.
+      # Gated on the redaction step succeeding: an unredacted log must never reach
+      # the artifact, so when redaction fails the run keeps its logs on the runner
+      # instead of uploading them.
       - name: Upload agent logs
-        if: always()
+        if: always() && steps.redact.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: sandcastle-implement-logs-issue-${{ matrix.issue }}
