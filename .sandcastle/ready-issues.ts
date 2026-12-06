@@ -86,6 +86,18 @@ function isOpen(number: number): boolean {
   return gh(['api', `repos/${owner}/${repo}/issues/${number}`, '--jq', '.state']).trim() === 'open';
 }
 
+/**
+ * Whether a `gh` failure is a 404: the looked-up issue does not exist in this
+ * repository. `execFileSync` throws with the command's stderr on the error,
+ * and `gh` reports a missing issue as `gh: Not Found (HTTP 404)`.
+ */
+function isNotFound(error: unknown): boolean {
+  const stderr = (error as { stderr?: unknown } | null)?.stderr;
+  if (typeof stderr === 'string' && stderr.includes('HTTP 404')) return true;
+  const message = (error as { message?: unknown } | null)?.message;
+  return typeof message === 'string' && message.includes('HTTP 404');
+}
+
 function hasOpenPr(number: number): boolean {
   const prs = gh([
     'pr',
@@ -114,8 +126,28 @@ function reasonToSkip(issue: IssueFacts): string | null {
   const native = issue.blockedBy.nodes.filter((b) => b.state === 'OPEN').map((b) => b.number);
   if (native.length > 0) return `blocked by #${native.join(', #')}`;
 
-  const listed = blockersInBody(issue.body).filter((n) => n !== issue.number && isOpen(n));
+  // A blocker number that does not exist — a typo, a number from another
+  // tracker, a deleted issue — makes `gh api` fail with 404. That must skip
+  // just this ticket, with the number named, not abort the whole sweep: a
+  // missing blocker can never close, so the sweep would otherwise stall
+  // forever on a body nobody edits. Any other lookup failure (auth, rate
+  // limit, network) still throws, so the sweep fails loudly instead of
+  // silently dropping tickets.
+  const missing: number[] = [];
+  const listed = blockersInBody(issue.body).filter((n) => {
+    if (n === issue.number) return false;
+    try {
+      return isOpen(n);
+    } catch (err) {
+      if (isNotFound(err)) {
+        missing.push(n);
+        return false;
+      }
+      throw err;
+    }
+  });
   if (listed.length > 0) return `blocked by #${listed.join(', #')} (## Blocked by)`;
+  if (missing.length > 0) return `blocked by #${missing.join(', #')} (no such issue)`;
 
   if (hasOpenPr(issue.number)) return 'already has an open PR';
   return null;
