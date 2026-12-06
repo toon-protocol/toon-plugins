@@ -90,6 +90,31 @@ test('a ci.yml that is not valid YAML is an error, not a silent empty gate', () 
   assert.throws(() => gateFromCi('jobs: [unclosed'));
 });
 
+test('a ci.yml that parses to a scalar, a list, or nothing is an error, not a silent empty gate', () => {
+  assert.throws(() => gateFromCi('hello\n'), /not a valid workflow/);
+  assert.throws(() => gateFromCi('- a\n- b\n'), /not a valid workflow/);
+  assert.throws(() => gateFromCi(''), /not a valid workflow/);
+  assert.throws(() => gateFromCi('null\n'), /not a valid workflow/);
+});
+
+test('a ci.yml whose jobs, gate job, or steps have the wrong shape is an error', () => {
+  assert.throws(() => gateFromCi('jobs: 5\n'), /`jobs` must be a mapping/);
+  assert.throws(() => gateFromCi('jobs:\n  gate: 5\n'), /job `gate` must be a mapping/);
+  assert.throws(() => gateFromCi('jobs:\n  gate:\n    steps: hello\n'), /`steps`.*must be a list/);
+  assert.throws(
+    () => gateFromCi('jobs:\n  gate:\n    steps:\n      - just a string\n'),
+    /step 1.*must be a mapping/,
+  );
+});
+
+test('an explicitly null jobs or steps is an error, not a silent empty gate', () => {
+  assert.throws(() => gateFromCi('jobs:\n'), /`jobs` must be a mapping/);
+  assert.throws(
+    () => gateFromCi('jobs:\n  gate:\n    steps:\n'),
+    /`steps`.*must be a list/,
+  );
+});
+
 test('a GitHub expression in env or working-directory skips the step too', () => {
   const { steps, notes } = gateFromCi(
     'jobs:\n  gate:\n    steps:\n      - name: Secretive\n        env:\n          T: ${{ secrets.T }}\n        run: make\n'
