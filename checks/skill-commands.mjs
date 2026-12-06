@@ -3,10 +3,10 @@
 //
 // A named command is an inline code span, or a line of a code block, that starts with the
 // binary. That rule began as toon_cli's `named_commands` (tests/skill.rs), but this check
-// reads more than it does: it blanks fenced code blocks before reading inline spans, joins a
-// line that ends in `\` with the next, reads each command between shell operators on its own
-// (a `toon-client send` after a pipe is checked too), and checks the
-// long flags a command passes as well as its words.
+// reads more than it does: it blanks fenced code blocks before reading inline spans, an
+// escaped backtick opens no span, joins a line that ends in `\` with the next, reads each
+// command between shell operators on its own (a `toon-client send` after a pipe is checked
+// too), and checks the long flags a command passes as well as its words.
 //
 // Run from the repository root: `node checks/skill-commands.mjs`. It fetches each client
 // at the low end of the range its sending skill's frontmatter states (toon from the
@@ -141,9 +141,25 @@ function shellCommands(line) {
 }
 
 /**
+ * Whether the character at `index` is escaped: preceded by an odd run of backslashes.
+ * An even run is itself escaped backslashes, so the character is not escaped.
+ *
+ * @param {string} text
+ * @param {number} index
+ * @returns {boolean}
+ */
+function isEscaped(text, index) {
+  let backslashes = 0;
+  for (let i = index - 1; i >= 0 && text[i] === '\\'; i--) backslashes++;
+  return backslashes % 2 === 1;
+}
+
+/**
  * The contents of the inline code spans of `text`, as CommonMark reads them: a run of n
  * backticks opens a span that only a run of exactly n closes, so ``` ``toon x`` ``` is one
- * span, and one leading and trailing space is stripped from a span that has both.
+ * span, and one leading and trailing space is stripped from a span that has both. A backtick
+ * preceded by an odd run of backslashes is escaped text, not a delimiter, so it opens no
+ * span; inside a span a backslash is literal, so it still closes one.
  *
  * @param {string} text
  * @returns {string[]}
@@ -154,6 +170,9 @@ export function inlineSpans(text) {
   let open = null;
   for (let run = runs.exec(text); run !== null; run = runs.exec(text)) {
     if (open === null) {
+      // An escaped backtick is text, not a delimiter: letting it open a span would
+      // swallow every later span up to the next run of the same length.
+      if (isEscaped(text, run.index)) continue;
       open = run;
     } else if (run[0].length === open[0].length) {
       const body = text.slice(open.index + open[0].length, run.index).replace(/\n/g, ' ');
