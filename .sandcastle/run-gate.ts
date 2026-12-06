@@ -9,6 +9,8 @@
 // file's text and returns the `run:` steps of its gate job, in order:
 //
 //   - the gate job is the job named `gate`, else the job named `checks`;
+//   - a gate job with its own `if:` condition is skipped whole: the runner
+//     cannot evaluate a job-level condition, so the gate runs NOTHING;
 //   - `uses:` steps (checkout, toolchain setup, caches) are not commands and are left
 //     out, because the sandbox image is its own environment;
 //   - a step this runner cannot run faithfully (an `if:` condition, or a `${{ }}`
@@ -79,11 +81,21 @@ export function gateFromCi(ciYaml: string | null): Gate {
 
   if (ciYaml === null) return none('There is no .github/workflows/ci.yml on the base branch.');
 
-  const doc = parse(ciYaml) as { jobs?: Record<string, { steps?: CiStep[] }> } | null;
+  const doc = parse(ciYaml) as { jobs?: Record<string, { steps?: CiStep[]; if?: unknown }> } | null;
   const jobs = doc?.jobs ?? {};
   const jobName = GATE_JOBS.find((name) => name in jobs);
   if (!jobName) {
     return none('ci.yml has no `gate` or `checks` job.');
+  }
+
+  const job = jobs[jobName];
+  if (job?.if !== undefined) {
+    return {
+      steps: [],
+      notes: [
+        `The \`${jobName}\` job in ci.yml has an \`if:\` condition this runner cannot evaluate, so the gate runs NOTHING.`,
+      ],
+    };
   }
 
   const steps: GateStep[] = [];
