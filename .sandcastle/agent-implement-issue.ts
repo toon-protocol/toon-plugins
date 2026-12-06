@@ -37,6 +37,7 @@ import { docker } from '@ai-hero/sandcastle/sandboxes/docker';
 import { sandboxSecrets } from './sandbox-secrets.ts';
 import { mintAppToken } from './mint-app-token.ts';
 import { fixPrompt, loadGate, runGate } from './run-gate.ts';
+import { stillQueued } from './still-queued.ts';
 
 const issueNumber: string = (() => {
   const value = process.env.SANDCASTLE_ISSUE_NUMBER?.trim();
@@ -59,10 +60,10 @@ const branch = `sandcastle/issue-${issueNumber}`;
 const MAX_GATE_FIX_ATTEMPTS = 2;
 
 const issue = JSON.parse(
-  execFileSync('gh', ['issue', 'view', issueNumber, '--json', 'title,url,labels'], {
+  execFileSync('gh', ['issue', 'view', issueNumber, '--json', 'title,url,labels,state'], {
     encoding: 'utf8',
   })
-) as { title: string; url: string; labels: { name: string }[] };
+) as { title: string; url: string; labels: { name: string }[]; state: string };
 
 const hooks = {
   sandbox: {
@@ -196,10 +197,11 @@ async function main() {
 
   // A sweep can queue this issue behind a run that has since opened its PR, or a
   // human can take it out of the queue while it waits. Check again before spending
-  // a sandbox on it.
-  if (!issue.labels.some((l) => l.name === 'ready-for-agent') || openPrFor(branch)) {
+  // a sandbox on it. Closing keeps the labels, so the label alone cannot tell a
+  // closed issue from a queued one — the state is part of the recheck.
+  if (!stillQueued(issue, Boolean(openPrFor(branch)))) {
     console.log(
-      'No longer queued (no ready-for-agent label, or a PR is already open). Nothing to do.'
+      'No longer queued (closed, no ready-for-agent label, or a PR is already open). Nothing to do.'
     );
     return;
   }
