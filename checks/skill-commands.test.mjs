@@ -285,6 +285,54 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('collects a command after a brace group, `time -p`, or the `command` builtin (#107)', () => {
+  const text = [
+    '```sh',
+    '{ toon send --bogus; }',
+    'time -p toon up --bogus',
+    'command toon up --bogus',
+    'command -v toon up --bogus',
+    '{ time -p toon up --bogus; }',
+    'time toon up --bogus',
+    // Not shell prefixes: `{` needs a space after it to open a brace group, and
+    // `timeout` / `commander` are other words, not `time` / `command`.
+    '{toon send --bogus; }',
+    'timeout toon up --bogus',
+    'commander toon up --bogus',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['up'], ['up'], ['up'], ['up'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--bogus' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
+test('a flag after a brace group, `time -p`, or `command` is checked against the client (#107)', async () => {
+  const root = repo({
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md': sendingWithToonCli(
+      'Run `{ toon send --bogus; }`, `time -p toon up --bogus`, or `command toon up --bogus`.',
+    ),
+  });
+  const { runHelp } = binaries('toon@0.3.0 send', 'toon@0.3.0 up');
+
+  // `toon up --bogus` is named twice (once after `time -p`, once after `command`),
+  // and checkRepo reports each naming site.
+  assert.deepEqual(await checkRepo(root, runHelp), [
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md: `toon send --bogus` is not a flag' +
+      ' of toon 0.3.0 (neither `toon send --help` nor `toon --help` names it)',
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md: `toon up --bogus` is not a flag' +
+      ' of toon 0.3.0 (neither `toon up --help` nor `toon --help` names it)',
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md: `toon up --bogus` is not a flag' +
+      ' of toon 0.3.0 (neither `toon up --help` nor `toon --help` names it)',
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
