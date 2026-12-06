@@ -36,7 +36,7 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { arch, platform, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -460,7 +460,10 @@ function escapeRegExp(text) {
 
 /**
  * Every Markdown file of every skill in a plugin, relative to the repository root: each
- * `SKILL.md` and the references beside it.
+ * `SKILL.md` and the references beside it. A skill added as a symlink to a directory is
+ * followed, and only Markdown reference files are read, so a `references/assets/`
+ * subdirectory or a binary asset cannot crash the check. Markdown means `.md` or
+ * `.markdown`, in any case, so `NOTES.MD` is read like `notes.md`.
  *
  * @param {string} root
  * @param {string} plugin
@@ -470,15 +473,47 @@ function skillFiles(root, plugin) {
   const skills = join('plugins', plugin, 'skills');
   if (!existsSync(join(root, skills))) return [];
   return readdirSync(join(root, skills), { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
+    .filter((entry) => isDirectory(join(root, skills, entry.name)))
     .flatMap((entry) => {
       const dir = join(skills, entry.name);
       const references = existsSync(join(root, dir, 'references'))
-        ? readdirSync(join(root, dir, 'references')).map((name) => join(dir, 'references', name))
+        ? readdirSync(join(root, dir, 'references'), { withFileTypes: true })
+            .filter((ref) => /\.(?:md|markdown)$/i.test(ref.name) && isFile(join(root, dir, 'references', ref.name)))
+            .map((ref) => join(dir, 'references', ref.name))
         : [];
       return [join(dir, 'SKILL.md'), ...references].filter((path) => existsSync(join(root, path)));
     })
     .sort();
+}
+
+/**
+ * Whether `path` is a directory, following a symlink; false when it does not exist or
+ * the symlink dangles, so a broken link is skipped rather than crashing the check.
+ *
+ * @param {string} path
+ * @returns {boolean}
+ */
+function isDirectory(path) {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether `path` is a regular file, following a symlink; false when it does not exist,
+ * the symlink dangles, or it is a directory.
+ *
+ * @param {string} path
+ * @returns {boolean}
+ */
+function isFile(path) {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
 }
 
 /**
