@@ -53,3 +53,23 @@ test('off Actions, an issues-only token written in .sandcastle/.env is used', ()
   assert.equal(sandboxSecrets(host, { SANDBOX_GH_TOKEN: 'github_pat_issues_only' }).GH_TOKEN, 'github_pat_issues_only');
   assert.equal(sandboxSecrets(host, { GH_TOKEN: 'github_pat_older_setup' }).GH_TOKEN, 'github_pat_older_setup');
 });
+
+test('off Actions, a padded token from .sandcastle/.env is trimmed before it reaches the sandbox', () => {
+  // readSandcastleEnv unquotes `" ghs_xxx "` to ' ghs_xxx ' (spaces kept); forwarded
+  // as-is that token fails auth even though it is valid. The host token is already
+  // trimmed; the .env-file fallback was not.
+  const host = { GH_TOKEN: 'ghp_developer_token_that_can_push' };
+  assert.equal(
+    sandboxSecrets(host, { SANDBOX_GH_TOKEN: ' ghs_issues_only ' }).GH_TOKEN,
+    'ghs_issues_only'
+  );
+  assert.equal(
+    sandboxSecrets(host, { GH_TOKEN: ' ghp_older_setup ' }).GH_TOKEN,
+    'ghp_older_setup'
+  );
+});
+
+test('off Actions, a whitespace-only token from .sandcastle/.env falls back to empty, not a blank token', () => {
+  const host = { GH_TOKEN: 'ghp_developer_token_that_can_push' };
+  assert.equal(sandboxSecrets(host, { SANDBOX_GH_TOKEN: '   ' }).GH_TOKEN, '');
+});
