@@ -131,13 +131,68 @@ function withoutComment(line) {
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
  * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
  *
+ * A backtick substitution is spliced out, the way `$(...)` is: its contents are their own
+ * commands, while the text outside it stays one command, so `toon send `r` --max-fee 3`
+ * still names `send` with `--max-fee`, and `echo `toon send --bogus-flag`` names the
+ * inner `send` too. A backtick escaped with `\` is literal, not a delimiter, and one
+ * with no closing backtick is left alone, as before.
+ *
  * @param {string} line
  * @returns {string[]}
  */
 function shellCommands(line) {
-  return line
-    .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+  const segments = [];
+  let current = '';
+  let i = 0;
+  while (i < line.length) {
+    if (line.startsWith('||', i) || line.startsWith('&&', i) || line.startsWith('$(', i)) {
+      segments.push(current);
+      current = '';
+      i += 2;
+    } else if (line[i] === '|' || line[i] === '&' || line[i] === ';' || line[i] === '(' || line[i] === ')') {
+      segments.push(current);
+      current = '';
+      i += 1;
+    } else if (line[i] === '\\' && line[i + 1] === '`') {
+      // A backtick escaped with `\` is literal, not a delimiter: keep it with the
+      // current command, or it would open a substitution and swallow the real one
+      // after it (`echo \`x `toon send`` must still name the inner `send`).
+      current += '\\`';
+      i += 2;
+    } else if (line[i] === '`') {
+      const close = closingBacktick(line, i);
+      if (close === -1) {
+        current += '`';
+        i += 1;
+      } else {
+        segments.push(...shellCommands(line.slice(i + 1, close)));
+        i = close + 1;
+      }
+    } else {
+      current += line[i];
+      i += 1;
+    }
+  }
+  segments.push(current);
+  return segments.map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+}
+
+/**
+ * The index of the backtick closing the substitution opened at `i` of `line`, or -1 when
+ * there is none: a backtick escaped with `\` is literal, so it neither opens nor closes.
+ *
+ * @param {string} line
+ * @param {number} i
+ */
+function closingBacktick(line, i) {
+  for (let j = i + 1; j < line.length; j += 1) {
+    if (line[j] === '\\') {
+      j += 1;
+      continue;
+    }
+    if (line[j] === '`') return j;
+  }
+  return -1;
 }
 
 /**
