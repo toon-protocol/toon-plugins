@@ -141,21 +141,43 @@ function candidates(): number[] {
       throw new Error(`Expected an issue number, got ${JSON.stringify(only)}.`);
     return [Number(only)];
   }
-  const list = gh([
-    'issue',
-    'list',
-    '--state',
-    'open',
-    '--label',
-    READY_LABEL,
-    '--limit',
-    '200',
-    '--json',
-    'number',
-    '--jq',
-    '[.[].number]',
-  ]);
-  return JSON.parse(list) as number[];
+  // `gh issue list --limit 200` capped the sweep: with more ready issues than
+  // the limit, later ones were silently never selected. Walk the search cursor
+  // instead, so every open ready-for-agent issue is a candidate. (GitHub's
+  // search itself returns at most 1000 results; this repository is far from
+  // that, and the sweep would need a different listing to pass it.)
+  const query = `query($search:String!,$after:String){
+    search(query:$search,type:ISSUE,first:100,after:$after){
+      pageInfo{ hasNextPage endCursor }
+      nodes{ ... on Issue{ number } }
+    }
+  }`;
+  const numbers: number[] = [];
+  let after: string | null = null;
+  for (;;) {
+    const args = [
+      'api',
+      'graphql',
+      '-f',
+      `query=${query}`,
+      '-F',
+      `search=repo:${owner}/${repo} is:open is:issue label:"${READY_LABEL}"`,
+    ];
+    if (after !== null) args.push('-F', `after=${after}`);
+    args.push(
+      '--jq',
+      '{numbers: [.data.search.nodes[].number], hasNextPage: .data.search.pageInfo.hasNextPage, endCursor: .data.search.pageInfo.endCursor}',
+    );
+    const page = JSON.parse(gh(args)) as {
+      numbers: number[];
+      hasNextPage: boolean;
+      endCursor: string | null;
+    };
+    numbers.push(...page.numbers);
+    if (!page.hasNextPage) break;
+    after = page.endCursor;
+  }
+  return numbers;
 }
 
 function main() {

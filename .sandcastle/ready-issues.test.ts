@@ -10,12 +10,28 @@ const dir = dirname(fileURLToPath(import.meta.url));
 
 // A stub `gh` that answers the way the real one does, without the network:
 // a ready issue (123), a closed issue (124), an open issue without the label
-// (125), and two numbers that are not issues at all — 152 is a pull request,
+// (125), a second ready issue that arrives on the second search page (126),
+// and two numbers that are not issues at all — 152 is a pull request,
 // 99999 was never opened — for which the real `gh api graphql` exits 1 with
 // "Could not resolve to an Issue with the number of N."
+// The `issue list` branch answers as the capped call does: only the first
+// page (123), so a sweep that goes back to `gh issue list --limit` fails the
+// pagination test instead of silently missing 126.
 const STUB = `#!/usr/bin/env node
 const args = process.argv.slice(2);
 if (args[0] === 'api' && args[1] === 'graphql') {
+  if (args.some((a) => a.startsWith('search='))) {
+    const after = args.find((a) => a.startsWith('after='))?.slice(6);
+    if (after === undefined) {
+      console.log(JSON.stringify({ numbers: [123], hasNextPage: true, endCursor: 'cursor-1' }));
+    } else if (after === 'cursor-1') {
+      console.log(JSON.stringify({ numbers: [126], hasNextPage: false, endCursor: null }));
+    } else {
+      process.stderr.write('stub gh: unexpected cursor ' + after + '\\\\n');
+      process.exit(2);
+    }
+    process.exit(0);
+  }
   const num = args.find((a) => a.startsWith('num='))?.slice(4);
   if (num === '152' || num === '99999') {
     process.stderr.write('gh: Could not resolve to an Issue with the number of ' + num + '.\\n');
@@ -25,6 +41,7 @@ if (args[0] === 'api' && args[1] === 'graphql') {
     123: { number: 123, state: 'OPEN', body: '', labels: { nodes: [{ name: 'ready-for-agent' }] }, subIssues: { totalCount: 0 }, blockedBy: { nodes: [] } },
     124: { number: 124, state: 'CLOSED', body: '', labels: { nodes: [{ name: 'ready-for-agent' }] }, subIssues: { totalCount: 0 }, blockedBy: { nodes: [] } },
     125: { number: 125, state: 'OPEN', body: '', labels: { nodes: [] }, subIssues: { totalCount: 0 }, blockedBy: { nodes: [] } },
+    126: { number: 126, state: 'OPEN', body: '', labels: { nodes: [{ name: 'ready-for-agent' }] }, subIssues: { totalCount: 0 }, blockedBy: { nodes: [] } },
   }[num];
   if (!issue) {
     process.stderr.write('stub gh: unexpected issue number ' + num + '\\n');
@@ -103,8 +120,9 @@ test('a closed issue passed directly is skipped as not open', () => {
   assert.match(run.stderr, /#124: skip \(not open\)/);
 });
 
-test('the sweep still lists ready issues', () => {
+test('the sweep lists ready issues from every search page (#139)', () => {
+  // 126 arrives on the second page; a sweep capped at the first page would miss it.
   const run = runReady();
   assert.equal(run.status, 0, run.stderr);
-  assert.equal(run.stdout.trim(), '[123]');
+  assert.equal(run.stdout.trim(), '[123,126]');
 });
