@@ -74,6 +74,20 @@ test('collects inline code spans and code-block lines that start with the binary
   assert.deepEqual(namedCommands(text, 'toon-client'), [['send']]);
 });
 
+test('a `$ ` shell prompt before the binary still names the command and its flags', () => {
+  const text = ['```', '$ toon send --bogus', '```'].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [{ command: ['send'], flag: '--bogus' }]);
+});
+
+test('a `$` that is not a prompt does not invent a command', () => {
+  const text = ['```', '$HOME/toon send --bogus', '```'].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), []);
+  assert.deepEqual(namedFlags(text, 'toon'), []);
+});
+
 test('reads the lowest version of a range from a skill\'s frontmatter', () => {
   assert.equal(lowestVersion(skill('toon_cli', '>=0.3, <0.4'), 'toon_cli'), '0.3.0');
   assert.equal(lowestVersion(skill('toon-client', '>=5.0.2, <6'), 'toon-client'), '5.0.2');
