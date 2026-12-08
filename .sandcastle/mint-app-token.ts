@@ -82,22 +82,44 @@ function appJwt(appId: string, privateKey: string): string {
   return `${unsigned}.${signer.sign(pem, 'base64url')}`;
 }
 
+/**
+ * How long a GitHub API call during token minting may take. A stalled connection
+ * must fail promptly: `mintAppToken` runs immediately before a push, and a hang
+ * here would hold the runner until the workflow step timeout (170 minutes)
+ * instead of failing fast — losing the completed implementation work the mint
+ * exists to protect.
+ */
+export const GITHUB_API_TIMEOUT_MS = 30_000;
+
 async function githubJson(
   path: string,
   jwt: string,
   method: 'GET' | 'POST',
-  body?: unknown
+  body?: unknown,
+  timeoutMs: number = GITHUB_API_TIMEOUT_MS
 ): Promise<unknown> {
-  const res = await fetch(`https://api.github.com${path}`, {
-    method,
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    headers: {
-      Authorization: `Bearer ${jwt}`,
-      Accept: 'application/vnd.github+json',
-      'X-GitHub-Api-Version': '2022-11-28',
-      'User-Agent': 'toon-protocol-sandcastle-runner',
-    },
-  });
+  let res: Response;
+  try {
+    res = await fetch(`https://api.github.com${path}`, {
+      method,
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      headers: {
+        Authorization: `Bearer ${jwt}`,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        'User-Agent': 'toon-protocol-sandcastle-runner',
+      },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (error) {
+    // A timeout aborts the fetch with a TimeoutError; surface it with the
+    // method and path, like the non-OK error below, so the caller can tell
+    // which minting call stalled instead of seeing a bare DOMException.
+    if (error instanceof Error && error.name === 'TimeoutError') {
+      throw new Error(`GitHub API ${method} ${path} timed out after ${timeoutMs}ms`);
+    }
+    throw error;
+  }
   if (!res.ok) {
     // Body is App-level metadata, never the installation token itself (that is
     // only returned on success), so it is safe to surface.
@@ -124,8 +146,12 @@ const TOKEN_PERMISSIONS = {
  * Requires `APP_ID` + `APP_PRIVATE_KEY` on the host. Falls back to the ambient
  * `GH_TOKEN` when they are absent. Throws if neither is available, since every
  * caller needs *some* credential.
+ *
+ * `options.timeoutMs` bounds each GitHub API call (default
+ * {@link GITHUB_API_TIMEOUT_MS}); it exists so tests can use a short bound.
  */
-export async function mintAppToken(): Promise<MintedToken> {
+export async function mintAppToken(options: { timeoutMs?: number } = {}): Promise<MintedToken> {
+  const timeoutMs = options.timeoutMs ?? GITHUB_API_TIMEOUT_MS;
   const appId = process.env.APP_ID?.trim();
   const privateKey = process.env.APP_PRIVATE_KEY;
 
@@ -144,7 +170,13 @@ export async function mintAppToken(): Promise<MintedToken> {
 
   // The App is installed org-wide; ask GitHub which installation covers this
   // repo rather than hard-coding an installation id.
-  const installation = (await githubJson(`/repos/${nameWithOwner()}/installation`, jwt, 'GET')) as {
+  const installation = (await githubJson(
+    `/repos/${nameWithOwner()}/installation`,
+    jwt,
+    'GET',
+    undefined,
+    timeoutMs
+  )) as {
     id?: number;
   };
   if (typeof installation.id !== 'number') {
@@ -162,7 +194,8 @@ export async function mintAppToken(): Promise<MintedToken> {
     `/app/installations/${installation.id}/access_tokens`,
     jwt,
     'POST',
-    { repositories: [repo.slice(repo.indexOf('/') + 1)], permissions: TOKEN_PERMISSIONS }
+    { repositories: [repo.slice(repo.indexOf('/') + 1)], permissions: TOKEN_PERMISSIONS },
+    timeoutMs
   )) as { token?: string; repositories?: { full_name?: string }[] };
   if (!minted.token) {
     throw new Error('GitHub returned an installation-token response with no `token` field.');
