@@ -260,7 +260,7 @@ function placeholderWords(words) {
  * neither `&>` nor `log.txt`), because the shell reads that word as the file, not as a
  * word of the command; one with an attached target (`>&2`, `&>file`, `>&-`) swallows
  * nothing after it. A plain output redirect is the same: `>` or `>>`, with an optional
- * single-digit fd (`2>`, `2>>`), bare (`> log.txt`) or attached (`>log.txt`, `send>log.txt`),
+ * fd (`2>`, `10>`, `2>>`), bare (`> log.txt`) or attached (`>log.txt`, `send>log.txt`),
  * is dropped with its target, so the words after it are still the command's; a `>` that
  * follows a `-` (`foo->bar`) is left alone, because there it reads as an arrow, not a
  * redirect. A `>` that closes a `<...>` placeholder (`<to>`, `<base units>`) is not a
@@ -287,12 +287,12 @@ function ownWords(rest) {
       ? word
       : word
           .replace(/\d*[<>]&(?:-|\d+|[^\s|&;)]+)?|&>>?[^\s|&;)]*/g, '')
-          .replace(/(^|[A-Za-z0-9_])\d?>>?[^\s|&;)>]*/g, (_match, before) => before);
+          .replace(/(^|[A-Za-z0-9_])\d*>>?[^\s|&;)>]*/g, (_match, before) => before);
     if (cleaned === '') {
-      if (/^(?:\d*[<>]&|&>>?|\d?>>?)$/.test(word)) skipTarget = true;
+      if (/^(?:\d*[<>]&|&>>?|\d*>>?)$/.test(word)) skipTarget = true;
       continue;
     }
-    if (!placeholder.has(index) && /(?:\d*[<>]&|&>>?|(?:^|[A-Za-z0-9_])\d?>>?)$/.test(word)) {
+    if (!placeholder.has(index) && /(?:\d*[<>]&|&>>?|(?:^|[A-Za-z0-9_])\d*>>?)$/.test(word)) {
       skipTarget = true;
     }
     const operator = cleaned.search(/[|&;)]/);
