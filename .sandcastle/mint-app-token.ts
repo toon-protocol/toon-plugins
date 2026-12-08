@@ -127,7 +127,7 @@ const TOKEN_PERMISSIONS = {
  */
 export async function mintAppToken(): Promise<MintedToken> {
   const appId = process.env.APP_ID?.trim();
-  const privateKey = process.env.APP_PRIVATE_KEY;
+  const privateKey = process.env.APP_PRIVATE_KEY?.trim();
 
   if (!appId || !privateKey) {
     const ambient = process.env.GH_TOKEN?.trim();
