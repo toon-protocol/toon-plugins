@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -17,6 +17,7 @@ import {
   outsideCodeBlocks,
   pinnedSha256,
   releasePlatform,
+  runClientHelp,
 } from './skill-commands.mjs';
 
 /** A repository holding `files` (path → text), as a directory. */
@@ -458,4 +459,49 @@ test('picks the release asset for the host platform', () => {
 test('fails with a clear message on a platform toon publishes no asset for', () => {
   assert.throws(() => releasePlatform('darwin', 'x64'), /no release asset for macOS on x86_64/);
   assert.throws(() => releasePlatform('win32', 'x64'), /no release asset for win32/);
+});
+
+/** An executable fake client binary running `script`, in a fresh temp dir. */
+function fakeBinary(script) {
+  const dir = mkdtempSync(join(tmpdir(), 'skill-commands-binary-'));
+  const path = join(dir, 'fake-client');
+  writeFileSync(path, script);
+  chmodSync(path, 0o755);
+  return path;
+}
+
+const emptyHome = () => mkdtempSync(join(tmpdir(), 'skill-commands-home-'));
+
+test('a --help that hangs is reported as a failed run naming the timeout, not a hang', () => {
+  const binary = fakeBinary('#!/bin/sh\nexec sleep 30\n');
+  const result = runClientHelp(binary, ['--help'], emptyHome(), { timeoutMs: 100 });
+  assert.equal(result.exitCode, 1);
+  assert.match(result.stderr, /timed out after 100ms/);
+});
+
+test('a --help that spews past the output bound is reported as a failed run', () => {
+  const binary = fakeBinary('#!/bin/sh\nyes | head -c 100000\n');
+  const result = runClientHelp(binary, ['--help'], emptyHome(), { maxBuffer: 1000 });
+  assert.equal(result.exitCode, 1);
+  assert.match(result.stderr, /more than 1000 bytes/);
+});
+
+test('a --help that answers promptly still reports its output', () => {
+  const binary = fakeBinary('#!/bin/sh\necho "Usage: fake [OPTIONS]"\n');
+  const result = runClientHelp(binary, ['--help'], emptyHome());
+  assert.equal(result.exitCode, 0);
+  assert.match(result.stdout, /Usage: fake/);
+});
+
+test('a --help that times out is a problem naming the command, not a crash', async () => {
+  const root = repo({
+    'plugins/toon-client/skills/sending-with-toon-client/SKILL.md': sendingWithToonClient(
+      'Run `toon-client send --kind 1`.',
+    ),
+  });
+  const runHelp = async () => ({ exitCode: 1, stdout: '', stderr: '--help timed out after 30000ms' });
+  const problems = await checkRepo(root, runHelp);
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /`toon-client send` is not a command of toon-client 5\.0\.0/);
+  assert.match(problems[0], /timed out after 30000ms/);
 });
