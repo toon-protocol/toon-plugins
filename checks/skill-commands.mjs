@@ -129,15 +129,27 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a leading
+ * `exec` or `env` with the assignments and options before the command it runs (`env FOO=1 toon
+ * send` names `toon send`, as `exec toon send` does).
  *
  * @param {string} line
  * @returns {string[]}
  */
 function shellCommands(line) {
-  return line
-    .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+  return line.split(/\|\||&&|\$\(|[|&;()]/).map((command) => {
+    let stripped = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+    for (;;) {
+      const next = stripped
+        .replace(/^(?:exec\s+)+/, '')
+        .replace(
+          /^env\s+(?:(?:[A-Za-z_][A-Za-z0-9_]*=[^\s]*|-u\s+\S+|--unset[= ]\S+|--?[a-zA-Z][a-zA-Z-]*)\s+)*/,
+          '',
+        );
+      if (next === stripped) return next;
+      stripped = next;
+    }
+  });
 }
 
 /**
