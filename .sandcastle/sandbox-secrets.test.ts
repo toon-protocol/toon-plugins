@@ -48,6 +48,26 @@ test("off Actions, a blank GH_TOKEN line cannot let the shell's GH_TOKEN reach t
   assert.equal(container.CLAUDE_CODE_OAUTH_TOKEN, 'claude-credential');
 });
 
+test('on Actions, a whitespace-only SANDBOX_GH_TOKEN does not start the sandbox', () => {
+  assert.throws(
+    () =>
+      sandboxSecrets({
+        GITHUB_ACTIONS: 'true',
+        GH_TOKEN: 'ghs_host_token_that_can_push',
+        SANDBOX_GH_TOKEN: '   ',
+      }),
+    /SANDBOX_GH_TOKEN is not set/
+  );
+});
+
+test('a SANDBOX_GH_TOKEN with surrounding whitespace is trimmed, not used as-is', () => {
+  const env = sandboxSecrets({
+    GITHUB_ACTIONS: 'true',
+    SANDBOX_GH_TOKEN: '  ghs_issues_only  ',
+  });
+  assert.equal(env.GH_TOKEN, 'ghs_issues_only');
+});
+
 test('off Actions, an issues-only token written in .sandcastle/.env is used', () => {
   const host = { GH_TOKEN: 'ghp_developer_token_that_can_push' };
   assert.equal(sandboxSecrets(host, { SANDBOX_GH_TOKEN: 'github_pat_issues_only' }).GH_TOKEN, 'github_pat_issues_only');
