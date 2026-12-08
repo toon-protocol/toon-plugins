@@ -80,7 +80,7 @@ export function namedFlags(text, binary) {
     const command = commandPath(rest);
     const flags = rest
       .split(/\s+/)
-      .map((word) => word.match(/^(--[a-z][a-z0-9-]*)(?:=.*|[.,:]+)?$/)?.[1])
+      .map((word) => word.match(/^(--[a-z][a-z0-9_-]*)(?:=.*|[.,:]+)?$/)?.[1])
       .filter((flag) => flag !== undefined && flag !== '--help');
     return [...new Set(flags)].map((flag) => ({ command, flag }));
   });
@@ -284,7 +284,7 @@ function splitCodeBlocks(text) {
 function commandPath(rest) {
   const path = [];
   for (const word of rest.split(/\s+/).filter(Boolean)) {
-    if (!/^[a-z-]+$/.test(word) || word.startsWith('-')) break;
+    if (!/^[a-z0-9_-]+$/.test(word) || word.startsWith('-')) break;
     path.push(word);
   }
   return path;
@@ -440,7 +440,7 @@ async function checkCommands(binary, version, named, flags, runHelp) {
  */
 function listsSubcommands(help, commandLine) {
   if (/^Commands:/m.test(help)) return true;
-  return new RegExp(`${escapeRegExp(commandLine)} [a-z-]+(?: <[^>]+>)?\\|[a-z-]+`).test(help);
+  return new RegExp(`${escapeRegExp(commandLine)} [a-z0-9_-]+(?: <[^>]+>)?\\|[a-z0-9_-]+`).test(help);
 }
 
 /**

@@ -100,6 +100,33 @@ test('a toon-cli skill naming a command the lowest toon_cli lacks fails', async 
   assert.match(problems[0], /unrecognized subcommand/);
 });
 
+test('a subcommand with a digit or an underscore is checked, not silently dropped', async () => {
+  const root = repo({
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md': sendingWithToonCli(
+      'Run `toon channel2 open`, `toon my_command run` and `toon event publish --kind 1`.',
+    ),
+  });
+  const { runHelp } = binaries('toon@0.3.0 --version', 'toon@0.3.0 event publish --kind');
+
+  assert.deepEqual(await checkRepo(root, runHelp), [
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md: `toon channel2 open` is not a command' +
+      ' of toon 0.3.0 (`toon channel2 open --help` exited 2): error: unrecognized subcommand',
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md: `toon my_command run` is not a command' +
+      ' of toon 0.3.0 (`toon my_command run --help` exited 2): error: unrecognized subcommand',
+  ]);
+});
+
+test('collects subcommands and flags with digits or underscores', () => {
+  assert.deepEqual(namedCommands('Run `toon channel2 open` and `toon my_command run`.', 'toon'), [
+    ['channel2', 'open'],
+    ['my_command', 'run'],
+  ]);
+  assert.deepEqual(namedFlags('Run `toon send --max_fee 3 --relay r`.', 'toon'), [
+    { command: ['send'], flag: '--max_fee' },
+    { command: ['send'], flag: '--relay' },
+  ]);
+});
+
 test('a toon-nostr skill naming any client command fails, whether or not the command exists', async () => {
   const root = repo({
     'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md': sendingWithToonCli('`toon --version`'),
@@ -326,6 +353,22 @@ test('a made-up word in the middle of a command path fails, not only the last on
   assert.deepEqual(await checkRepo(root, runHelp), [
     'plugins/toon-client/skills/sending-with-toon-client/SKILL.md: `toon-client channel frobnicate status` is not' +
       ' a command of toon-client 5.0.0 (`toon-client channel frobnicate --help` does not name `frobnicate`)',
+  ]);
+});
+
+test('a usage line offering a subcommand with a digit lists it', async () => {
+  const root = repo({
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md': sendingWithToonCli(
+      'Run `toon channel open2`, not `toon channel frobnicate2`.',
+    ),
+  });
+  const channel = { exitCode: 0, stdout: 'Usage: toon channel open2|close\n', stderr: '' };
+  const top = { exitCode: 0, stdout: 'Usage: toon [OPTIONS] <COMMAND>\n\nCommands:\n  channel\n', stderr: '' };
+  const runHelp = async (_binary, _version, path) => (path.length === 0 ? top : channel);
+
+  assert.deepEqual(await checkRepo(root, runHelp), [
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md: `toon channel frobnicate2` is not' +
+      ' a command of toon 0.3.0 (`toon channel frobnicate2 --help` does not name `frobnicate2`)',
   ]);
 });
 
