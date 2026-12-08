@@ -24,6 +24,8 @@
 //     A version with no pin fails the check; it is never fetched on trust.
 //   - It runs them with an environment of PATH and an empty HOME, nothing else, so a
 //     token in the caller's environment is not handed to them.
+//   - It bounds the toon_cli archive download in time (5 minutes): a stalled download
+//     fails the check instead of hanging it until the workflow's job timeout.
 //
 // WHEN A SKILL'S LOWER BOUND MOVES, add the pin in the same change:
 //
@@ -574,6 +576,31 @@ export function clientEnv(home, hostEnv = process.env) {
   return { PATH: hostEnv.PATH ?? '', HOME: home };
 }
 
+/** How long the toon_cli archive download may run before the check gives up on it. */
+export const DOWNLOAD_TIMEOUT_MS = 300_000;
+
+/**
+ * Fetch `url` to `dest` with curl, bounded in time. A stalled download must fail the
+ * check in minutes, not hang it until the workflow's job timeout (GitHub's default is
+ * 6 hours, and ci.yml sets no `timeout-minutes`): curl on its own has no time bound,
+ * and `execFileSync` without one waits forever. A timeout throws naming the URL and
+ * the bound; any other curl failure throws as before.
+ *
+ * @param {string} url
+ * @param {string} dest
+ * @param {{ timeoutMs?: number }} [limits]
+ */
+export function downloadFile(url, dest, { timeoutMs = DOWNLOAD_TIMEOUT_MS } = {}) {
+  try {
+    execFileSync('curl', ['-fsSL', '-o', dest, url], { timeout: timeoutMs });
+  } catch (error) {
+    if (error?.code === 'ETIMEDOUT') {
+      throw new Error(`Download of ${url} timed out after ${timeoutMs}ms`);
+    }
+    throw error;
+  }
+}
+
 /** Installs each client version once, into a temporary directory, and runs it there. */
 function realBinaries() {
   const pins = JSON.parse(readFileSync(join(CHECKS, 'client-pins.json'), 'utf8'));
@@ -588,7 +615,7 @@ function realBinaries() {
       const tarball = join(dir, `${target}.tar.gz`);
       // The expected hash comes from this repository, not from the release being checked.
       const expected = pinnedSha256(pins, version, `${target}.tar.gz`);
-      execFileSync('curl', ['-fsSL', '-o', tarball, url]);
+      downloadFile(url, tarball);
       const actual = createHash('sha256').update(readFileSync(tarball)).digest('hex');
       if (actual !== expected) throw new Error(`${url} has SHA-256 ${actual}, not the pinned ${expected}.`);
       execFileSync('tar', ['xzf', tarball, '-C', dir]);
