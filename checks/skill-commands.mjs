@@ -408,9 +408,16 @@ async function checkCommands(binary, version, named, flags, runHelp) {
     }
     for (let i = 0; i < command.length; i++) {
       const parent = command.slice(0, i);
-      if (!listsSubcommands((await helpFor(parent)).stdout, commandLine(parent))) break;
+      const parentHelp = (await helpFor(parent)).stdout;
+      if (!listsSubcommands(parentHelp, commandLine(parent))) break;
       const own = command.slice(0, i + 1);
-      if (namesWord((await helpFor(own)).stdout, command[i])) continue;
+      const listed = subcommandsOf(parentHelp, commandLine(parent));
+      if (listed !== null) {
+        // The parent names its subcommands, so only a word on that list is one:
+        // a word the usage line merely mentions (`channel`, the `<amount>`
+        // placeholder, the binary's own name) is not.
+        if (listed.includes(command[i])) continue;
+      } else if (namesWord((await helpFor(own)).stdout, command[i])) continue;
       reported.add(line);
       problems.push(
         `${path}: \`${line}\` is not a command of ${binary} ${version}` +
@@ -441,6 +448,40 @@ async function checkCommands(binary, version, named, flags, runHelp) {
 function listsSubcommands(help, commandLine) {
   if (/^Commands:/m.test(help)) return true;
   return new RegExp(`${escapeRegExp(commandLine)} [a-z-]+(?: <[^>]+>)?\\|[a-z-]+`).test(help);
+}
+
+/**
+ * The subcommands `help`, the help of `commandLine`, lists for it: the first word of each
+ * entry in a clap `Commands:` section, or the words of a usage-line choice
+ * (`open|deposit <amount>|close` gives `open`, `deposit` and `close`, never the `<amount>`
+ * placeholder). Null when the help lists subcommands in neither form, so the caller falls
+ * back to a whole-word search instead of trusting an empty list.
+ *
+ * @param {string} help
+ * @param {string} commandLine
+ * @returns {string[] | null}
+ */
+function subcommandsOf(help, commandLine) {
+  const lines = help.split('\n');
+  const section = lines.findIndex((line) => line === 'Commands:');
+  if (section !== -1) {
+    const listed = [];
+    for (const line of lines.slice(section + 1)) {
+      const word = line.match(/^\s+([a-z][a-z0-9-]*)\b/)?.[1];
+      if (word === undefined) break;
+      listed.push(word);
+    }
+    if (listed.length > 0) return listed;
+  }
+  const choice = new RegExp(
+    `${escapeRegExp(commandLine)} ((?:[a-z-]+(?: <[^>]+>)?|<[^>]+>)(?:\\|(?:[a-z-]+(?: <[^>]+>)?|<[^>]+>))*)`,
+  ).exec(help);
+  if (choice === null) return null;
+  const listed = choice[1]
+    .split('|')
+    .map((part) => part.trim().split(/\s+/)[0])
+    .filter((word) => /^[a-z-]+$/.test(word));
+  return listed.length > 0 ? listed : null;
 }
 
 /**

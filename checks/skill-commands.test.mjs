@@ -183,6 +183,27 @@ test('a subcommand whose --help exits 0 but shows only its parent\'s help fails'
   ]);
 });
 
+test('a word the parent help only mentions in its usage line is not a subcommand (#134)', async () => {
+  const root = repo({
+    'plugins/toon-client/skills/sending-with-toon-client/SKILL.md': sendingWithToonClient(
+      'Run `toon-client channel channel`, `toon-client channel amount` or `toon-client channel toon-client`.',
+    ),
+  });
+  // toon-client 5.0 answers `channel <anything> --help` with the channel help, exiting 0.
+  const channel = { exitCode: 0, stdout: 'toon-client channel open|deposit <amount>|close|settle|status\n', stderr: '' };
+  const top = { exitCode: 0, stdout: 'Usage: toon-client <command>\n\nCommands:\n  channel\n', stderr: '' };
+  const runHelp = async (_binary, _version, path) => (path.length === 0 ? top : channel);
+
+  assert.deepEqual(await checkRepo(root, runHelp), [
+    'plugins/toon-client/skills/sending-with-toon-client/SKILL.md: `toon-client channel channel` is not' +
+      ' a command of toon-client 5.0.0 (`toon-client channel channel --help` does not name `channel`)',
+    'plugins/toon-client/skills/sending-with-toon-client/SKILL.md: `toon-client channel amount` is not' +
+      ' a command of toon-client 5.0.0 (`toon-client channel amount --help` does not name `amount`)',
+    'plugins/toon-client/skills/sending-with-toon-client/SKILL.md: `toon-client channel toon-client` is not' +
+      ' a command of toon-client 5.0.0 (`toon-client channel toon-client --help` does not name `toon-client`)',
+  ]);
+});
+
 test('a plain word after a command that lists no subcommands is its argument, not a command', async () => {
   const root = repo({
     'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md': sendingWithToonCli('Run `toon add echo --yes`.'),
