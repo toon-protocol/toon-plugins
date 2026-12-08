@@ -131,7 +131,10 @@ function withoutComment(line) {
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
  * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a leading
  * `exec` or `env` with the assignments and options before the command it runs (`env FOO=1 toon
- * send` names `toon send`, as `exec toon send` does).
+ * send` names `toon send`, as `exec toon send` does). Options that take an argument are
+ * skipped with it: `env -C /tmp` and `env --chdir=/tmp` run the command after the directory,
+ * as `exec -a name` runs the command after the name, so neither the directory nor the name
+ * is mistaken for the command.
  *
  * @param {string} line
  * @returns {string[]}
@@ -141,9 +144,9 @@ function shellCommands(line) {
     let stripped = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
     for (;;) {
       const next = stripped
-        .replace(/^(?:exec\s+)+/, '')
+        .replace(/^(?:exec\s+(?:-a\s+\S+\s+|-[cl]+\s+)*)+/, '')
         .replace(
-          /^env\s+(?:(?:[A-Za-z_][A-Za-z0-9_]*=[^\s]*|-u\s+\S+|--unset[= ]\S+|--?[a-zA-Z][a-zA-Z-]*)\s+)*/,
+          /^env\s+(?:(?:[A-Za-z_][A-Za-z0-9_]*=[^\s]*|-u\s+\S+|--unset[= ]\S+|-C\s+\S+|-C\S+|--chdir[= ]\S+|-S\s+\S+|-S\S+|--split-string[= ]\S+|--?[a-zA-Z][a-zA-Z-]*)\s+)*/,
           '',
         );
       if (next === stripped) return next;
