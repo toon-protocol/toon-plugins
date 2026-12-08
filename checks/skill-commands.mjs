@@ -234,8 +234,19 @@ function placeholderWords(words) {
   let open = false;
   words.forEach((word, index) => {
     if (open) {
+      if (placeholderCloser(word)) {
+        marked.add(index);
+        open = false;
+        return;
+      }
+      if (/[<>]/.test(word)) {
+        // A redirect operator, not placeholder text: it ends the span without
+        // being one of its words, so the redirect handling below still sees
+        // it (a bare `>` after `<` is a redirect, not a placeholder closer).
+        open = false;
+        return;
+      }
       marked.add(index);
-      if (word.includes('>')) open = false;
       return;
     }
     if (/<[^<>\s]*>$/.test(word)) {
@@ -245,6 +256,41 @@ function placeholderWords(words) {
     if (word.startsWith('<') && !word.includes('>')) open = true;
   });
   return marked;
+}
+
+/**
+ * Whether `word` ends a `<...>` placeholder: a whole one (`<to>`) or the last
+ * word of a spaced one (`units>`). A redirect operator (`>`, `>file`, `2>`,
+ * `foo>bar`) is not one, even when it ends in `>`.
+ *
+ * @param {string} word
+ * @returns {boolean}
+ */
+function placeholderCloser(word) {
+  return /<[^<>\s]*>$/.test(word) || /^[^<>\d][^<>]*>$/.test(word);
+}
+
+/**
+ * Whether the `<...>` placeholder the word at `index` opens closes later in
+ * `words`: a later plain word ends with `>`, as in `<base units>`. The scan
+ * stops at a flag, `--`, a comment or a shell operator, so a `>` past one of
+ * those is not the placeholder's closer — it belongs to a redirect or a
+ * quoted string after it instead. A bare `<` never opens one: a placeholder
+ * is written with `<` attached to its first word.
+ *
+ * @param {string[]} words
+ * @param {number} index
+ * @returns {boolean}
+ */
+function placeholderClosesLater(words, index) {
+  for (let i = index + 1; i < words.length; i += 1) {
+    const word = words[i];
+    if (word === '--' || word.startsWith('#') || word.startsWith('-') || /[|&;()]/.test(word)) {
+      return false;
+    }
+    if (/[<>]/.test(word)) return placeholderCloser(word);
+  }
+  return false;
 }
 
 /**
@@ -264,7 +310,13 @@ function placeholderWords(words) {
  * is dropped with its target, so the words after it are still the command's; a `>` that
  * follows a `-` (`foo->bar`) is left alone, because there it reads as an arrow, not a
  * redirect. A `>` that closes a `<...>` placeholder (`<to>`, `<base units>`) is not a
- * redirect either, so a placeholder never swallows the word after it as a target.
+ * redirect either, so a placeholder never swallows the word after it as a target. An
+ * input redirect is the mirror of the output one: `<`, `<<` or `<<<`, with an optional
+ * single-digit fd (`2<`), bare (`< file`) or attached (`<file`, `<<EOF`, `<<<str`),
+ * is dropped with its target, so the words after it are still the command's; a `<` that
+ * opens a `<...>` placeholder (`<base` of `<base units>`) is not a redirect, so a
+ * placeholder never loses the word after it as a target. A `<` inside quotes is not a
+ * redirect either, because the shell reads it as a literal character.
  *
  * @param {string} rest
  */
@@ -283,6 +335,25 @@ function ownWords(rest) {
       continue;
     }
     if (word === '--') break;
+    // An input redirect, outside quotes and outside a `<...>` placeholder: a
+    // bare operator (`<`, `<<`, `<<<`, `<>`, with an optional single-digit fd)
+    // swallows the word after it as its target, while one with its target
+    // attached (`<file`, `<<EOF`, `<<<str`, `<>file`) swallows nothing after
+    // it. A `<` that opens a spaced placeholder is left alone (see
+    // placeholderClosesLater), and a `<&` fd-redirection is left to the
+    // fd-redirection handling below, which already swallows its target.
+    if (!placeholder.has(index) && quote === null) {
+      if (/^\d?(?:<|<<|<<<|<>)$/.test(word)) {
+        skipTarget = true;
+        continue;
+      }
+      if (
+        /^\d?(?:<>|<<?<?)[^<>&\s]+$/.test(word) &&
+        !placeholderClosesLater(all, index)
+      ) {
+        continue;
+      }
+    }
     const cleaned = placeholder.has(index)
       ? word
       : word

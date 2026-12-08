@@ -396,6 +396,63 @@ test('a flag after a plain output redirect is the command\'s, not the redirect t
   ]);
 });
 
+test('a flag after an input redirect is the command\'s, not the redirect target\'s (#131)', () => {
+  const text = [
+    '```sh',
+    'toon send < input.txt channel status --bogus-flag',
+    'toon send <<EOF channel status --bogus-flag',
+    'toon send << EOF channel status --bogus-flag',
+    'toon send <input.txt channel status --bogus-flag',
+    'toon send <<<str channel status --bogus-flag',
+    'toon send 2<input.txt channel status --bogus-flag',
+    'toon send < input.txt > log.txt channel status --bogus-flag',
+    'toon send < <to> channel status --bogus-flag',
+    'toon send <base units> channel status --bogus-flag',
+    'toon send <to> channel status --bogus-flag',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [
+    ['send', 'channel', 'status'],
+    ['send', 'channel', 'status'],
+    ['send', 'channel', 'status'],
+    ['send', 'channel', 'status'],
+    ['send', 'channel', 'status'],
+    ['send', 'channel', 'status'],
+    ['send', 'channel', 'status'],
+    ['send', 'channel', 'status'],
+    ['send'],
+    ['send'],
+  ]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send', 'channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send', 'channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send', 'channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send', 'channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send', 'channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send', 'channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send', 'channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send', 'channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send'], flag: '--bogus-flag' },
+    { command: ['send'], flag: '--bogus-flag' },
+  ]);
+});
+
+test('a made-up flag after an input redirect fails against the real command (#131)', async () => {
+  const root = repo({
+    'plugins/toon-client/skills/sending-with-toon-client/SKILL.md': sendingWithToonClient(
+      'Run `toon-client send < input.txt channel status --bogus-flag`.',
+    ),
+  });
+  const { runHelp } = binaries('toon-client@5.0.0 send channel status');
+
+  assert.deepEqual(await checkRepo(root, runHelp), [
+    'plugins/toon-client/skills/sending-with-toon-client/SKILL.md: `toon-client send channel status' +
+      ' --bogus-flag` is not a flag of toon-client 5.0.0 (neither `toon-client send channel status' +
+      ' --help` nor `toon-client --help` names it)',
+  ]);
+});
+
 test('a double-backtick span is one span, and a flag before a full stop or comma is still a flag', () => {
   const text = 'Use ``toon send `r` --max-fee 3`` here, then `toon-client send g.r --json`, or `toon-client send g.r --json.`';
 
