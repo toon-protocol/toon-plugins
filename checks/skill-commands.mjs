@@ -129,15 +129,47 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. An `&` that
+ * is part of an fd-redirection — `2>&1`, `>&2`, `&>file`, `>&-` — is not a split: the words
+ * after it still belong to the same command, while a bare `&` and `&&` still split.
  *
  * @param {string} line
  * @returns {string[]}
  */
 function shellCommands(line) {
-  return line
-    .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+  const segments = [];
+  let start = 0;
+  for (let i = 0; i < line.length; i += 1) {
+    const char = line[i];
+    let length = 0;
+    if (line.startsWith('||', i) || line.startsWith('&&', i) || line.startsWith('$(', i)) {
+      length = 2;
+    } else if (char === '|' || char === ';' || char === '(' || char === ')') {
+      length = 1;
+    } else if (char === '&' && !isRedirectionAmpersand(line, i)) {
+      length = 1;
+    }
+    if (length > 0) {
+      segments.push(line.slice(start, i));
+      i += length - 1;
+      start = i + 1;
+    }
+  }
+  segments.push(line.slice(start));
+  return segments.map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+}
+
+/**
+ * Whether the `&` at `i` of `line` is part of an fd-redirection — `>&`, `<&`, `&>` or `&>>`,
+ * including the `>&-` close form — rather than the background operator: the `&` of `2>&1`
+ * or `&>file` redirects, a bare `&` backgrounds, and `&&` still joins commands.
+ *
+ * @param {string} line
+ * @param {number} i
+ */
+function isRedirectionAmpersand(line, i) {
+  if (line[i - 1] === '>' || line[i - 1] === '<') return true;
+  return line[i + 1] === '>';
 }
 
 /**
@@ -190,7 +222,10 @@ function joinContinuations(text) {
  * The words of `rest` that are the command's own: those before a pipe, `&`, `;`, `)`, a
  * bare `--` or a shell comment. After `--` a word is an argument even when it looks like a
  * flag, and from a word that starts with an unquoted `#` to the end of the line the shell
- * reads a comment, so `toon send x # use --bogus` names no flag.
+ * reads a comment, so `toon send x # use --bogus` names no flag. An fd-redirection is not
+ * a word of the command at all: `2>&1`, `>&2`, `&>file` and `>&-` are dropped, and one
+ * attached to a word (`send>&1`) ends that word without ending the command, so a flag
+ * after a redirection is still the command's; a bare `&` still ends it.
  *
  * @param {string} rest
  */
@@ -201,12 +236,14 @@ function ownWords(rest) {
     if (quote === null && word.startsWith('#')) break;
     quote = quoteAfter(word, quote);
     if (word === '--') break;
-    const operator = word.search(/[|&;)]/);
+    const cleaned = word.replace(/\d*[<>]&(?:-|\d+|[^\s|&;)]+)?|&>>?[^\s|&;)]*/g, '');
+    if (cleaned === '') continue;
+    const operator = cleaned.search(/[|&;)]/);
     if (operator === -1) {
-      words.push(word);
+      words.push(cleaned);
       continue;
     }
-    if (operator > 0) words.push(word.slice(0, operator));
+    if (operator > 0) words.push(cleaned.slice(0, operator));
     break;
   }
   return words.join(' ');
