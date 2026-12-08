@@ -574,6 +574,17 @@ export function clientEnv(home, hostEnv = process.env) {
   return { PATH: hostEnv.PATH ?? '', HOME: home };
 }
 
+/**
+ * Extract a downloaded toon release tarball. `--no-same-owner`: GNU tar run as
+ * root restores the owner recorded in the archive, and the release tarball
+ * records uid/gid 1001, so a plain `tar xzf` fails where chown to that id is
+ * not permitted (root in a container) instead of installing the client.
+ * Extracting as the caller is also what a non-root run does already.
+ */
+export function extractReleaseTarball(tarball, dir) {
+  execFileSync('tar', ['--no-same-owner', '-xzf', tarball, '-C', dir]);
+}
+
 /** Installs each client version once, into a temporary directory, and runs it there. */
 function realBinaries() {
   const pins = JSON.parse(readFileSync(join(CHECKS, 'client-pins.json'), 'utf8'));
@@ -591,7 +602,7 @@ function realBinaries() {
       execFileSync('curl', ['-fsSL', '-o', tarball, url]);
       const actual = createHash('sha256').update(readFileSync(tarball)).digest('hex');
       if (actual !== expected) throw new Error(`${url} has SHA-256 ${actual}, not the pinned ${expected}.`);
-      execFileSync('tar', ['xzf', tarball, '-C', dir]);
+      extractReleaseTarball(tarball, dir);
       return join(dir, target, 'toon');
     }
     if (binary === 'toon-client') {
