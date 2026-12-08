@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { sandboxSecrets } from './sandbox-secrets.ts';
+import { readSandcastleEnv, sandboxSecrets } from './sandbox-secrets.ts';
 
 test("the sandbox gets the issues-only token as GH_TOKEN, never the host's own", () => {
   const env = sandboxSecrets({
@@ -52,4 +55,39 @@ test('off Actions, an issues-only token written in .sandcastle/.env is used', ()
   const host = { GH_TOKEN: 'ghp_developer_token_that_can_push' };
   assert.equal(sandboxSecrets(host, { SANDBOX_GH_TOKEN: 'github_pat_issues_only' }).GH_TOKEN, 'github_pat_issues_only');
   assert.equal(sandboxSecrets(host, { GH_TOKEN: 'github_pat_older_setup' }).GH_TOKEN, 'github_pat_older_setup');
+});
+
+test('readSandcastleEnv accepts export-prefixed lines and drops trailing comments (#133)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sandcastle-env-'));
+  mkdirSync(join(dir, '.sandcastle'));
+  writeFileSync(
+    join(dir, '.sandcastle', '.env'),
+    [
+      '# a full-line comment',
+      '',
+      'export SANDBOX_GH_TOKEN=tok123',
+      'GH_TOKEN=tok456 # issues only',
+      "CLAUDE_CODE_OAUTH_TOKEN='tok789' # comment",
+      'QUOTED="tok000"',
+      'OTHER=tok#123',
+      'NO_EQUALS_HERE',
+      '',
+    ].join('\n')
+  );
+
+  const envFile = readSandcastleEnv(dir);
+  assert.deepEqual(envFile, {
+    SANDBOX_GH_TOKEN: 'tok123',
+    GH_TOKEN: 'tok456',
+    CLAUDE_CODE_OAUTH_TOKEN: 'tok789',
+    QUOTED: 'tok000',
+    OTHER: 'tok#123',
+  });
+  // End to end: the export-prefixed token reaches the sandbox, not an empty fallback.
+  assert.equal(sandboxSecrets({ GH_TOKEN: 'ghp_developer_token_that_can_push' }, envFile).GH_TOKEN, 'tok123');
+});
+
+test('readSandcastleEnv returns {} when the file is missing', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sandcastle-env-'));
+  assert.deepEqual(readSandcastleEnv(dir), {});
 });
