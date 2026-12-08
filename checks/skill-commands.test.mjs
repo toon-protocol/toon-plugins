@@ -365,6 +365,21 @@ test('a flag on the bare binary that its help lacks fails, naming only that help
   ]);
 });
 
+test('a tab after the binary still collects the command and its flags', () => {
+  const text = [
+    'Run `toon\tsend g.toon.relay --amount 5` to pay, or in a block:',
+    '```',
+    'toon\tevent publish --kind 1',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['event', 'publish']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['event', 'publish'], flag: '--kind' },
+  ]);
+});
+
 test('a `~~~` fence hides a backtick too, and a fence indented four spaces is not one', () => {
   const text = [
     '~~~',

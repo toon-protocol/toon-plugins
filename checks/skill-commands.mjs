@@ -55,8 +55,9 @@ export const CLIENTS = {
 
 /**
  * Every command a skill file names, as its command path: an inline code span that
- * starts with `<binary> `, and a line of a code block that does. The path is the
- * leading plain words; a value (`<placeholder>`, `g.toon.relay`) or a flag ends it.
+ * starts with `<binary>` followed by whitespace, and a line of a code block that
+ * does. The path is the leading plain words; a value (`<placeholder>`, `g.toon.relay`)
+ * or a flag ends it.
  *
  * @param {string} text
  * @param {string} binary
@@ -101,12 +102,15 @@ export function namedFlags(text, binary) {
  * @returns {string[]}
  */
 function namedInvocations(text, binary) {
-  const prefix = `${binary} `;
+  // Any whitespace separates the binary from its first word: a tab does too, and a
+  // span or line that starts with the binary alone, or with a longer word such as
+  // `toonish`, is not a command.
+  const separator = new RegExp(`^${escapeRegExp(binary)}\\s`);
   const inCode = [...inlineSpans(outsideCodeBlocks(text)), ...joinContinuations(insideCodeBlocks(text))];
   const prose = joinContinuations(outsideCodeBlocks(text)).map((line) => line.trimStart());
   return [...inCode.map(withoutComment).flatMap(shellCommands), ...prose]
-    .filter((command) => command.startsWith(prefix))
-    .map((command) => ownWords(command.slice(prefix.length)));
+    .filter((command) => separator.test(command))
+    .map((command) => ownWords(command.replace(separator, '')));
 }
 
 /**
