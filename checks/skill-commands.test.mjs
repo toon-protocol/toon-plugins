@@ -351,6 +351,51 @@ test('a flag after an fd-redirection is the command\'s, after a background & the
   ]);
 });
 
+test('a flag after a plain output redirect is the command\'s, not the redirect target\'s (#131)', () => {
+  const text = [
+    '```sh',
+    'toon send > log.txt channel status --bogus-flag',
+    'toon > log.txt channel status --bogus-flag',
+    'toon send 2> err.txt channel status --bogus-flag',
+    'toon send >log.txt channel status --bogus-flag',
+    'toon send 2>err.txt channel status --bogus-flag',
+    'toon send >> log.txt channel status --bogus-flag',
+    'toon channel status > log.txt --bogus-flag',
+    'toon send > /dev/null --bogus-flag',
+    'toon send foo->bar --bogus-flag',
+    'toon send > <base units> --bogus-flag',
+    'toon send <to> --bogus-flag',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [
+    ['send', 'channel', 'status'],
+    ['channel', 'status'],
+    ['send', 'channel', 'status'],
+    ['send', 'channel', 'status'],
+    ['send', 'channel', 'status'],
+    ['send', 'channel', 'status'],
+    ['channel', 'status'],
+    ['send'],
+    ['send'],
+    ['send'],
+    ['send'],
+  ]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send', 'channel', 'status'], flag: '--bogus-flag' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send', 'channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send', 'channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send', 'channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send', 'channel', 'status'], flag: '--bogus-flag' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send'], flag: '--bogus-flag' },
+    { command: ['send'], flag: '--bogus-flag' },
+    { command: ['send'], flag: '--bogus-flag' },
+    { command: ['send'], flag: '--bogus-flag' },
+  ]);
+});
+
 test('a double-backtick span is one span, and a flag before a full stop or comma is still a flag', () => {
   const text = 'Use ``toon send `r` --max-fee 3`` here, then `toon-client send g.r --json`, or `toon-client send g.r --json.`';
 

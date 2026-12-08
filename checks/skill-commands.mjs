@@ -219,6 +219,35 @@ function joinContinuations(text) {
 }
 
 /**
+ * The indexes of `words` that are a `<...>` placeholder, whole (`<pubkey>`,
+ * `--flag=<value>`) or spaced across words (`<base units>`, `<kind 24242>`), rather
+ * than a word of the command: a placeholder's closing `>` is not a redirect, and its
+ * words are not the command's, so a plain redirect is never read out of one. The
+ * word that opens a spaced placeholder is not itself marked, so an fd-redirection
+ * such as `<&` still reads as one.
+ *
+ * @param {string[]} words
+ * @returns {Set<number>}
+ */
+function placeholderWords(words) {
+  const marked = new Set();
+  let open = false;
+  words.forEach((word, index) => {
+    if (open) {
+      marked.add(index);
+      if (word.includes('>')) open = false;
+      return;
+    }
+    if (/<[^<>\s]*>$/.test(word)) {
+      marked.add(index);
+      return;
+    }
+    if (word.startsWith('<') && !word.includes('>')) open = true;
+  });
+  return marked;
+}
+
+/**
  * The words of `rest` that are the command's own: those before a pipe, `&`, `;`, `)`, a
  * bare `--` or a shell comment. After `--` a word is an argument even when it looks like a
  * flag, and from a word that starts with an unquoted `#` to the end of the line the shell
@@ -230,7 +259,12 @@ function joinContinuations(text) {
  * `send&>`) also swallows the word after it, which is the target (`&> log.txt` names
  * neither `&>` nor `log.txt`), because the shell reads that word as the file, not as a
  * word of the command; one with an attached target (`>&2`, `&>file`, `>&-`) swallows
- * nothing after it.
+ * nothing after it. A plain output redirect is the same: `>` or `>>`, with an optional
+ * single-digit fd (`2>`, `2>>`), bare (`> log.txt`) or attached (`>log.txt`, `send>log.txt`),
+ * is dropped with its target, so the words after it are still the command's; a `>` that
+ * follows a `-` (`foo->bar`) is left alone, because there it reads as an arrow, not a
+ * redirect. A `>` that closes a `<...>` placeholder (`<to>`, `<base units>`) is not a
+ * redirect either, so a placeholder never swallows the word after it as a target.
  *
  * @param {string} rest
  */
@@ -238,7 +272,10 @@ function ownWords(rest) {
   const words = [];
   let quote = null;
   let skipTarget = false;
-  for (const word of rest.split(/\s+/).filter(Boolean)) {
+  const all = rest.split(/\s+/).filter(Boolean);
+  const placeholder = placeholderWords(all);
+  for (let index = 0; index < all.length; index += 1) {
+    const word = all[index];
     if (quote === null && word.startsWith('#')) break;
     quote = quoteAfter(word, quote);
     if (skipTarget) {
@@ -246,12 +283,18 @@ function ownWords(rest) {
       continue;
     }
     if (word === '--') break;
-    const cleaned = word.replace(/\d*[<>]&(?:-|\d+|[^\s|&;)]+)?|&>>?[^\s|&;)]*/g, '');
+    const cleaned = placeholder.has(index)
+      ? word
+      : word
+          .replace(/\d*[<>]&(?:-|\d+|[^\s|&;)]+)?|&>>?[^\s|&;)]*/g, '')
+          .replace(/(^|[A-Za-z0-9_])\d?>>?[^\s|&;)>]*/g, (_match, before) => before);
     if (cleaned === '') {
-      if (/^(?:\d*[<>]&|&>>?)$/.test(word)) skipTarget = true;
+      if (/^(?:\d*[<>]&|&>>?|\d?>>?)$/.test(word)) skipTarget = true;
       continue;
     }
-    if (/(?:\d*[<>]&|&>>?)$/.test(word)) skipTarget = true;
+    if (!placeholder.has(index) && /(?:\d*[<>]&|&>>?|(?:^|[A-Za-z0-9_])\d?>>?)$/.test(word)) {
+      skipTarget = true;
+    }
     const operator = cleaned.search(/[|&;)]/);
     if (operator === -1) {
       words.push(cleaned);
