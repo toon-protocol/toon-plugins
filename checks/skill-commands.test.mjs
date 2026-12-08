@@ -291,6 +291,168 @@ test('prose is not split at a shell operator, only spans and code-block lines ar
   assert.deepEqual(namedCommands(text, 'toon'), []);
 });
 
+test('a flag after an fd-redirection is the command\'s, after a background & the next command\'s (#131)', () => {
+  const text = [
+    '```sh',
+    'toon message send <pubkey> --content x 2>&1 --reply-to <id>',
+    'toon channel status >&2 --bogus-flag',
+    'toon channel status &>status.log --bogus-flag',
+    'toon &> log.txt channel status --bogus-flag',
+    'toon >& log.txt channel status --bogus-flag',
+    'toon channel status &> log.txt --bogus-flag',
+    'toon channel status>& log.txt --bogus-flag',
+    'toon channel status 1>&2 --bogus-flag',
+    'toon channel status >&- --bogus-flag',
+    'toon 2>&1 channel status --bogus-flag',
+    'toon channel status>&2 --bogus-flag',
+    'toon send x --fee 1 & toon channel status --bogus-flag',
+    'toon send x --fee 1 && toon channel status --bogus-flag',
+    'toon channel status |& toon send --bogus-flag',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [
+    ['message', 'send'],
+    ['channel', 'status'],
+    ['channel', 'status'],
+    ['channel', 'status'],
+    ['channel', 'status'],
+    ['channel', 'status'],
+    ['channel', 'status'],
+    ['channel', 'status'],
+    ['channel', 'status'],
+    ['channel', 'status'],
+    ['channel', 'status'],
+    ['send', 'x'],
+    ['channel', 'status'],
+    ['send', 'x'],
+    ['channel', 'status'],
+    ['channel', 'status'],
+    ['send'],
+  ]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['message', 'send'], flag: '--content' },
+    { command: ['message', 'send'], flag: '--reply-to' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send', 'x'], flag: '--fee' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send', 'x'], flag: '--fee' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send'], flag: '--bogus-flag' },
+  ]);
+});
+
+test('a flag after a plain output redirect is the command\'s, not the redirect target\'s (#131)', () => {
+  const text = [
+    '```sh',
+    'toon send > log.txt channel status --bogus-flag',
+    'toon > log.txt channel status --bogus-flag',
+    'toon send 2> err.txt channel status --bogus-flag',
+    'toon send >log.txt channel status --bogus-flag',
+    'toon send 2>err.txt channel status --bogus-flag',
+    'toon send >> log.txt channel status --bogus-flag',
+    'toon channel status > log.txt --bogus-flag',
+    'toon send > /dev/null --bogus-flag',
+    'toon send foo->bar --bogus-flag',
+    'toon send > <base units> --bogus-flag',
+    'toon send <to> --bogus-flag',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [
+    ['send', 'channel', 'status'],
+    ['channel', 'status'],
+    ['send', 'channel', 'status'],
+    ['send', 'channel', 'status'],
+    ['send', 'channel', 'status'],
+    ['send', 'channel', 'status'],
+    ['channel', 'status'],
+    ['send'],
+    ['send'],
+    ['send'],
+    ['send'],
+  ]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send', 'channel', 'status'], flag: '--bogus-flag' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send', 'channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send', 'channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send', 'channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send', 'channel', 'status'], flag: '--bogus-flag' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send'], flag: '--bogus-flag' },
+    { command: ['send'], flag: '--bogus-flag' },
+    { command: ['send'], flag: '--bogus-flag' },
+    { command: ['send'], flag: '--bogus-flag' },
+  ]);
+});
+
+test('a flag after an input redirect is the command\'s, not the redirect target\'s (#131)', () => {
+  const text = [
+    '```sh',
+    'toon send < input.txt channel status --bogus-flag',
+    'toon send <<EOF channel status --bogus-flag',
+    'toon send << EOF channel status --bogus-flag',
+    'toon send <input.txt channel status --bogus-flag',
+    'toon send <<<str channel status --bogus-flag',
+    'toon send 2<input.txt channel status --bogus-flag',
+    'toon send < input.txt > log.txt channel status --bogus-flag',
+    'toon send < <to> channel status --bogus-flag',
+    'toon send <base units> channel status --bogus-flag',
+    'toon send <to> channel status --bogus-flag',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [
+    ['send', 'channel', 'status'],
+    ['send', 'channel', 'status'],
+    ['send', 'channel', 'status'],
+    ['send', 'channel', 'status'],
+    ['send', 'channel', 'status'],
+    ['send', 'channel', 'status'],
+    ['send', 'channel', 'status'],
+    ['send', 'channel', 'status'],
+    ['send'],
+    ['send'],
+  ]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send', 'channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send', 'channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send', 'channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send', 'channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send', 'channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send', 'channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send', 'channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send', 'channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send'], flag: '--bogus-flag' },
+    { command: ['send'], flag: '--bogus-flag' },
+  ]);
+});
+
+test('a made-up flag after an input redirect fails against the real command (#131)', async () => {
+  const root = repo({
+    'plugins/toon-client/skills/sending-with-toon-client/SKILL.md': sendingWithToonClient(
+      'Run `toon-client send < input.txt channel status --bogus-flag`.',
+    ),
+  });
+  const { runHelp } = binaries('toon-client@5.0.0 send channel status');
+
+  assert.deepEqual(await checkRepo(root, runHelp), [
+    'plugins/toon-client/skills/sending-with-toon-client/SKILL.md: `toon-client send channel status' +
+      ' --bogus-flag` is not a flag of toon-client 5.0.0 (neither `toon-client send channel status' +
+      ' --help` nor `toon-client --help` names it)',
+  ]);
+});
+
 test('a double-backtick span is one span, and a flag before a full stop or comma is still a flag', () => {
   const text = 'Use ``toon send `r` --max-fee 3`` here, then `toon-client send g.r --json`, or `toon-client send g.r --json.`';
 

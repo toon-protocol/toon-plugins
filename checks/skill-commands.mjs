@@ -129,15 +129,47 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. An `&` that
+ * is part of an fd-redirection — `2>&1`, `>&2`, `&>file`, `>&-` — is not a split: the words
+ * after it still belong to the same command, while a bare `&` and `&&` still split.
  *
  * @param {string} line
  * @returns {string[]}
  */
 function shellCommands(line) {
-  return line
-    .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+  const segments = [];
+  let start = 0;
+  for (let i = 0; i < line.length; i += 1) {
+    const char = line[i];
+    let length = 0;
+    if (line.startsWith('||', i) || line.startsWith('&&', i) || line.startsWith('$(', i)) {
+      length = 2;
+    } else if (char === '|' || char === ';' || char === '(' || char === ')') {
+      length = 1;
+    } else if (char === '&' && !isRedirectionAmpersand(line, i)) {
+      length = 1;
+    }
+    if (length > 0) {
+      segments.push(line.slice(start, i));
+      i += length - 1;
+      start = i + 1;
+    }
+  }
+  segments.push(line.slice(start));
+  return segments.map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+}
+
+/**
+ * Whether the `&` at `i` of `line` is part of an fd-redirection — `>&`, `<&`, `&>` or `&>>`,
+ * including the `>&-` close form — rather than the background operator: the `&` of `2>&1`
+ * or `&>file` redirects, a bare `&` backgrounds, and `&&` still joins commands.
+ *
+ * @param {string} line
+ * @param {number} i
+ */
+function isRedirectionAmpersand(line, i) {
+  if (line[i - 1] === '>' || line[i - 1] === '<') return true;
+  return line[i + 1] === '>';
 }
 
 /**
@@ -187,26 +219,159 @@ function joinContinuations(text) {
 }
 
 /**
+ * The indexes of `words` that are a `<...>` placeholder, whole (`<pubkey>`,
+ * `--flag=<value>`) or spaced across words (`<base units>`, `<kind 24242>`), rather
+ * than a word of the command: a placeholder's closing `>` is not a redirect, and its
+ * words are not the command's, so a plain redirect is never read out of one. The
+ * word that opens a spaced placeholder is not itself marked, so an fd-redirection
+ * such as `<&` still reads as one.
+ *
+ * @param {string[]} words
+ * @returns {Set<number>}
+ */
+function placeholderWords(words) {
+  const marked = new Set();
+  let open = false;
+  words.forEach((word, index) => {
+    if (open) {
+      if (placeholderCloser(word)) {
+        marked.add(index);
+        open = false;
+        return;
+      }
+      if (/[<>]/.test(word)) {
+        // A redirect operator, not placeholder text: it ends the span without
+        // being one of its words, so the redirect handling below still sees
+        // it (a bare `>` after `<` is a redirect, not a placeholder closer).
+        open = false;
+        return;
+      }
+      marked.add(index);
+      return;
+    }
+    if (/<[^<>\s]*>$/.test(word)) {
+      marked.add(index);
+      return;
+    }
+    if (word.startsWith('<') && !word.includes('>')) open = true;
+  });
+  return marked;
+}
+
+/**
+ * Whether `word` ends a `<...>` placeholder: a whole one (`<to>`) or the last
+ * word of a spaced one (`units>`). A redirect operator (`>`, `>file`, `2>`,
+ * `foo>bar`) is not one, even when it ends in `>`.
+ *
+ * @param {string} word
+ * @returns {boolean}
+ */
+function placeholderCloser(word) {
+  return /<[^<>\s]*>$/.test(word) || /^[^<>\d][^<>]*>$/.test(word);
+}
+
+/**
+ * Whether the `<...>` placeholder the word at `index` opens closes later in
+ * `words`: a later plain word ends with `>`, as in `<base units>`. The scan
+ * stops at a flag, `--`, a comment or a shell operator, so a `>` past one of
+ * those is not the placeholder's closer — it belongs to a redirect or a
+ * quoted string after it instead. A bare `<` never opens one: a placeholder
+ * is written with `<` attached to its first word.
+ *
+ * @param {string[]} words
+ * @param {number} index
+ * @returns {boolean}
+ */
+function placeholderClosesLater(words, index) {
+  for (let i = index + 1; i < words.length; i += 1) {
+    const word = words[i];
+    if (word === '--' || word.startsWith('#') || word.startsWith('-') || /[|&;()]/.test(word)) {
+      return false;
+    }
+    if (/[<>]/.test(word)) return placeholderCloser(word);
+  }
+  return false;
+}
+
+/**
  * The words of `rest` that are the command's own: those before a pipe, `&`, `;`, `)`, a
  * bare `--` or a shell comment. After `--` a word is an argument even when it looks like a
  * flag, and from a word that starts with an unquoted `#` to the end of the line the shell
- * reads a comment, so `toon send x # use --bogus` names no flag.
+ * reads a comment, so `toon send x # use --bogus` names no flag. An fd-redirection is not
+ * a word of the command at all: `2>&1`, `>&2`, `&>file` and `>&-` are dropped, and one
+ * attached to a word (`send>&1`) ends that word without ending the command, so a flag
+ * after a redirection is still the command's; a bare `&` still ends it. A redirection
+ * operator with no attached target (`&>`, `>&`, `2>&`, or one attached to a word such as
+ * `send&>`) also swallows the word after it, which is the target (`&> log.txt` names
+ * neither `&>` nor `log.txt`), because the shell reads that word as the file, not as a
+ * word of the command; one with an attached target (`>&2`, `&>file`, `>&-`) swallows
+ * nothing after it. A plain output redirect is the same: `>` or `>>`, with an optional
+ * single-digit fd (`2>`, `2>>`), bare (`> log.txt`) or attached (`>log.txt`, `send>log.txt`),
+ * is dropped with its target, so the words after it are still the command's; a `>` that
+ * follows a `-` (`foo->bar`) is left alone, because there it reads as an arrow, not a
+ * redirect. A `>` that closes a `<...>` placeholder (`<to>`, `<base units>`) is not a
+ * redirect either, so a placeholder never swallows the word after it as a target. An
+ * input redirect is the mirror of the output one: `<`, `<<` or `<<<`, with an optional
+ * single-digit fd (`2<`), bare (`< file`) or attached (`<file`, `<<EOF`, `<<<str`),
+ * is dropped with its target, so the words after it are still the command's; a `<` that
+ * opens a `<...>` placeholder (`<base` of `<base units>`) is not a redirect, so a
+ * placeholder never loses the word after it as a target. A `<` inside quotes is not a
+ * redirect either, because the shell reads it as a literal character.
  *
  * @param {string} rest
  */
 function ownWords(rest) {
   const words = [];
   let quote = null;
-  for (const word of rest.split(/\s+/).filter(Boolean)) {
+  let skipTarget = false;
+  const all = rest.split(/\s+/).filter(Boolean);
+  const placeholder = placeholderWords(all);
+  for (let index = 0; index < all.length; index += 1) {
+    const word = all[index];
     if (quote === null && word.startsWith('#')) break;
     quote = quoteAfter(word, quote);
-    if (word === '--') break;
-    const operator = word.search(/[|&;)]/);
-    if (operator === -1) {
-      words.push(word);
+    if (skipTarget) {
+      skipTarget = false;
       continue;
     }
-    if (operator > 0) words.push(word.slice(0, operator));
+    if (word === '--') break;
+    // An input redirect, outside quotes and outside a `<...>` placeholder: a
+    // bare operator (`<`, `<<`, `<<<`, `<>`, with an optional single-digit fd)
+    // swallows the word after it as its target, while one with its target
+    // attached (`<file`, `<<EOF`, `<<<str`, `<>file`) swallows nothing after
+    // it. A `<` that opens a spaced placeholder is left alone (see
+    // placeholderClosesLater), and a `<&` fd-redirection is left to the
+    // fd-redirection handling below, which already swallows its target.
+    if (!placeholder.has(index) && quote === null) {
+      if (/^\d?(?:<|<<|<<<|<>)$/.test(word)) {
+        skipTarget = true;
+        continue;
+      }
+      if (
+        /^\d?(?:<>|<<?<?)[^<>&\s]+$/.test(word) &&
+        !placeholderClosesLater(all, index)
+      ) {
+        continue;
+      }
+    }
+    const cleaned = placeholder.has(index)
+      ? word
+      : word
+          .replace(/\d*[<>]&(?:-|\d+|[^\s|&;)]+)?|&>>?[^\s|&;)]*/g, '')
+          .replace(/(^|[A-Za-z0-9_])\d?>>?[^\s|&;)>]*/g, (_match, before) => before);
+    if (cleaned === '') {
+      if (/^(?:\d*[<>]&|&>>?|\d?>>?)$/.test(word)) skipTarget = true;
+      continue;
+    }
+    if (!placeholder.has(index) && /(?:\d*[<>]&|&>>?|(?:^|[A-Za-z0-9_])\d?>>?)$/.test(word)) {
+      skipTarget = true;
+    }
+    const operator = cleaned.search(/[|&;)]/);
+    if (operator === -1) {
+      words.push(cleaned);
+      continue;
+    }
+    if (operator > 0) words.push(cleaned.slice(0, operator));
     break;
   }
   return words.join(' ');
