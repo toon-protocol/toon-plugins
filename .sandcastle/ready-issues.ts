@@ -47,7 +47,14 @@ const [owner, repo] = (
   gh(['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner']).trim()
 ).split('/') as [string, string];
 
-function facts(number: number): IssueFacts {
+/** The issue's facts, or null when the number is not an issue at all — a pull
+ * request number, or a number that was never opened. The GraphQL `issue`
+ * field is unresolvable for those, so `gh` exits non-zero; that is a skip,
+ * not a sweep failure. Any other `gh` failure (auth, network, …) still
+ * throws, so a broken sweep fails loudly instead of silently selecting
+ * nothing. A literal `null` answer, should `gh` ever print one with exit 0,
+ * is the same skip. */
+function facts(number: number): IssueFacts | null {
   const query = `query($owner:String!,$repo:String!,$num:Int!){
     repository(owner:$owner,name:$repo){
       issue(number:$num){
@@ -58,21 +65,27 @@ function facts(number: number): IssueFacts {
       }
     }
   }`;
-  const out = gh([
-    'api',
-    'graphql',
-    '-f',
-    `query=${query}`,
-    '-F',
-    `owner=${owner}`,
-    '-F',
-    `repo=${repo}`,
-    '-F',
-    `num=${number}`,
-    '--jq',
-    '.data.repository.issue',
-  ]);
-  return JSON.parse(out) as IssueFacts;
+  let out: string;
+  try {
+    out = gh([
+      'api',
+      'graphql',
+      '-f',
+      `query=${query}`,
+      '-F',
+      `owner=${owner}`,
+      '-F',
+      `repo=${repo}`,
+      '-F',
+      `num=${number}`,
+      '--jq',
+      '.data.repository.issue',
+    ]);
+  } catch (error) {
+    if (error instanceof Error && /Could not resolve to an Issue/.test(error.message)) return null;
+    throw error;
+  }
+  return JSON.parse(out) as IssueFacts | null;
 }
 
 /** Issue numbers referenced under a `## Blocked by` heading, up to the next heading. */
@@ -148,7 +161,12 @@ function candidates(): number[] {
 function main() {
   const ready: number[] = [];
   for (const number of candidates()) {
-    const skip = reasonToSkip(facts(number));
+    const issue = facts(number);
+    if (issue === null) {
+      console.error(`#${number}: skip (not an issue)`);
+      continue;
+    }
+    const skip = reasonToSkip(issue);
     if (skip) {
       console.error(`#${number}: skip (${skip})`);
     } else {
