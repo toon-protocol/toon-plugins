@@ -116,7 +116,11 @@ export function sandboxSecrets(
   } else {
     // Only a value the developer wrote into .sandcastle/.env for the sandbox.
     // An empty string still overrides sandcastle's fallback to the shell's GH_TOKEN.
-    env.GH_TOKEN = envFile.SANDBOX_GH_TOKEN || envFile.GH_TOKEN || '';
+    // Trim it the way the host token is trimmed: readSandcastleEnv unquotes
+    // a value without re-trimming, so a quoted `" ghs_xxx "` keeps its spaces and
+    // would fail auth as-is, and a quoted whitespace-only value would be forwarded
+    // as a truthy blank token instead of falling back to ''.
+    env.GH_TOKEN = envFile.SANDBOX_GH_TOKEN?.trim() || envFile.GH_TOKEN?.trim() || '';
   }
   return env;
 }
