@@ -98,6 +98,21 @@ test('a GitHub expression in env or working-directory skips the step too', () =>
   assert.match(notes.join('\n'), /Secretive/);
 });
 
+test('a GitHub expression only in the step name does not skip the step (#137)', () => {
+  const { steps, notes } = gateFromCi(
+    'jobs:\n  gate:\n    steps:\n' +
+      '      - name: Test (node ${{ matrix.node }})\n        run: npm test\n' +
+      '      - name: Plain\n        env:\n          T: ${{ secrets.T }}\n        run: make\n'
+  );
+  assert.deepEqual(
+    steps.map((s) => s.command),
+    ['npm test']
+  );
+  assert.equal(steps[0]!.name, 'Test (node ${{ matrix.node }})');
+  assert.doesNotMatch(notes.join('\n'), /Test \(node/);
+  assert.match(notes.join('\n'), /Plain/);
+});
+
 test('the expression note names the expression syntax literally', () => {
   const { notes } = gateFromCi('jobs:\n  gate:\n    steps:\n      - run: echo ${{ x }}\n');
   assert.match(notes.join('\n'), /a \$\{\{ \}\} expression/);

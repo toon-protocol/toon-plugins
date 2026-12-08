@@ -95,7 +95,10 @@ export function gateFromCi(ciYaml: string | null): Gate {
       notes.push(`Skipped "${name}": it has an \`if:\` condition this runner cannot evaluate.`);
       return;
     }
-    if (JSON.stringify(step).includes('${{')) {
+    // Only the fields the command is built from can hide an expression: the
+    // name is a display label, so one there alone must not skip the step.
+    const commandText = [step.run, JSON.stringify(step.env ?? ''), step['working-directory'] ?? ''].join('\n');
+    if (commandText.includes('${{')) {
       notes.push(`Skipped "${name}": it uses a \${{ }} expression this runner cannot evaluate.`);
       return;
     }
