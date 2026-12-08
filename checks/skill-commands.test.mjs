@@ -291,6 +291,66 @@ test('prose is not split at a shell operator, only spans and code-block lines ar
   assert.deepEqual(namedCommands(text, 'toon'), []);
 });
 
+test('a flag after an fd-redirection is the command\'s, after a background & the next command\'s (#131)', () => {
+  const text = [
+    '```sh',
+    'toon message send <pubkey> --content x 2>&1 --reply-to <id>',
+    'toon channel status >&2 --bogus-flag',
+    'toon channel status &>status.log --bogus-flag',
+    'toon &> log.txt channel status --bogus-flag',
+    'toon >& log.txt channel status --bogus-flag',
+    'toon channel status &> log.txt --bogus-flag',
+    'toon channel status>& log.txt --bogus-flag',
+    'toon channel status 1>&2 --bogus-flag',
+    'toon channel status >&- --bogus-flag',
+    'toon 2>&1 channel status --bogus-flag',
+    'toon channel status>&2 --bogus-flag',
+    'toon send x --fee 1 & toon channel status --bogus-flag',
+    'toon send x --fee 1 && toon channel status --bogus-flag',
+    'toon channel status |& toon send --bogus-flag',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [
+    ['message', 'send'],
+    ['channel', 'status'],
+    ['channel', 'status'],
+    ['channel', 'status'],
+    ['channel', 'status'],
+    ['channel', 'status'],
+    ['channel', 'status'],
+    ['channel', 'status'],
+    ['channel', 'status'],
+    ['channel', 'status'],
+    ['channel', 'status'],
+    ['send', 'x'],
+    ['channel', 'status'],
+    ['send', 'x'],
+    ['channel', 'status'],
+    ['channel', 'status'],
+    ['send'],
+  ]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['message', 'send'], flag: '--content' },
+    { command: ['message', 'send'], flag: '--reply-to' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send', 'x'], flag: '--fee' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send', 'x'], flag: '--fee' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send'], flag: '--bogus-flag' },
+  ]);
+});
+
 test('a double-backtick span is one span, and a flag before a full stop or comma is still a flag', () => {
   const text = 'Use ``toon send `r` --max-fee 3`` here, then `toon-client send g.r --json`, or `toon-client send g.r --json.`';
 
