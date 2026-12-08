@@ -65,13 +65,24 @@ jobs:
             exit 0
           fi
 
+          failed=0
           for n in $numbers; do
             kind=$(gh api "repos/$REPO/issues/$n" --jq 'if .pull_request then "pr" else .state end' 2>/dev/null || echo missing)
             case "$kind" in
               open)
-                gh issue close "$n" -R "$REPO" --reason completed \
-                  --comment "Closed by #$PR, which was merged and says it closes this issue."
-                echo "#$n: closed" ;;
+                # One failed close must not abandon the rest: a transient API
+                # error, or an issue transferred or deleted after the state
+                # lookup above, is no reason to leave later issues open. The
+                # step still fails at the end when any close failed, so the
+                # failure is not silent.
+                if gh issue close "$n" -R "$REPO" --reason completed \
+                  --comment "Closed by #$PR, which was merged and says it closes this issue."; then
+                  echo "#$n: closed"
+                else
+                  echo "#$n: failed to close"
+                  failed=1
+                fi ;;
               *) echo "#$n: $kind, left alone" ;;
             esac
           done
+          exit "$failed"

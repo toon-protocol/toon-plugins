@@ -75,13 +75,23 @@ export function readSandcastleEnv(repoDir: string = process.cwd()): Record<strin
   for (const line of content.split('\n')) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
-    const eq = trimmed.indexOf('=');
+    // The common dotenv form `export KEY=value` names the key `KEY`, not `export KEY`.
+    const withoutExport = trimmed.replace(/^export\s+/, '');
+    const eq = withoutExport.indexOf('=');
     if (eq === -1) continue;
-    let value = trimmed.slice(eq + 1).trim();
-    if (value.length >= 2 && (value[0] === '"' || value[0] === "'") && value.at(-1) === value[0]) {
-      value = value.slice(1, -1);
+    let value = withoutExport.slice(eq + 1).trim();
+    const quote = value[0];
+    if (quote === '"' || quote === "'") {
+      // A quoted value ends at its closing quote; the rest of the line is a comment.
+      const closing = value.indexOf(quote, 1);
+      if (closing !== -1) value = value.slice(1, closing);
+    } else {
+      // An unquoted value ends at a `#` preceded by whitespace; a `#` inside the
+      // value itself (a token such as `tok#123`) is kept.
+      const comment = value.search(/\s#/);
+      if (comment !== -1) value = value.slice(0, comment).trim();
     }
-    vars[trimmed.slice(0, eq).trim()] = value;
+    vars[withoutExport.slice(0, eq).trim()] = value;
   }
   return vars;
 }
