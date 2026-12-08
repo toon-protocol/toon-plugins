@@ -106,8 +106,12 @@ export function sandboxSecrets(
 ): Record<string, string> {
   const env: Record<string, string> = {};
   if (host.CLAUDE_CODE_OAUTH_TOKEN) env.CLAUDE_CODE_OAUTH_TOKEN = host.CLAUDE_CODE_OAUTH_TOKEN;
-  if (host.SANDBOX_GH_TOKEN) {
-    env.GH_TOKEN = host.SANDBOX_GH_TOKEN;
+  // A whitespace-only value is no token: without the trim it is truthy, so the
+  // fail-closed throw below is skipped and the sandbox starts with a blank
+  // GH_TOKEN that fails every `gh` call later instead of failing fast here.
+  const sandboxToken = host.SANDBOX_GH_TOKEN?.trim();
+  if (sandboxToken) {
+    env.GH_TOKEN = sandboxToken;
   } else if (host.GITHUB_ACTIONS === 'true') {
     throw new Error(
       'SANDBOX_GH_TOKEN is not set. The sandbox needs its own issues-only token ' +
