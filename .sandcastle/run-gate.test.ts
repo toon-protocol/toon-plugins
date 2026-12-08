@@ -57,6 +57,26 @@ test('steps that cannot be run faithfully are skipped, and the notes say which',
   assert.doesNotMatch(text, /actions\/checkout/);
 });
 
+test('a step with a non-bash shell is skipped, and the note names the shell', () => {
+  const { steps, notes } = gateFromCi(
+    'jobs:\n  gate:\n    steps:\n' +
+      '      - name: Python step\n        shell: python\n        run: print("hi")\n' +
+      '      - name: Sh step\n        shell: sh\n        run: echo hi\n' +
+      '      - name: Bash step\n        shell: bash\n        run: echo hi\n' +
+      '      - name: Bash with flags\n        shell: bash --noprofile --norc\n        run: echo hi\n'
+  );
+  assert.deepEqual(
+    steps.map((s) => s.name),
+    ['Bash step', 'Bash with flags']
+  );
+  const text = notes.join('\n');
+  assert.match(text, /Python step/);
+  assert.match(text, /`python`/);
+  assert.match(text, /Sh step/);
+  assert.match(text, /`sh`/);
+  assert.doesNotMatch(text, /Bash step/);
+});
+
 test('a job called checks is the gate when there is no gate job', () => {
   const { steps } = gateFromCi('jobs:\n  checks:\n    steps:\n      - run: make check\n');
   assert.deepEqual(
