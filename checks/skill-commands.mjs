@@ -24,6 +24,8 @@
 //     A version with no pin fails the check; it is never fetched on trust.
 //   - It runs them with an environment of PATH and an empty HOME, nothing else, so a
 //     token in the caller's environment is not handed to them.
+//   - It bounds them in time and output: `--help` gets 30s and 1MB, and a client that
+//     hangs or spews is reported as a failed command, not a hung check.
 //
 // WHEN A SKILL'S LOWER BOUND MOVES, add the pin in the same change:
 //
@@ -574,6 +576,48 @@ export function clientEnv(home, hostEnv = process.env) {
   return { PATH: hostEnv.PATH ?? '', HOME: home };
 }
 
+/** How long a client's `--help` may run before the check gives up on it. */
+export const HELP_TIMEOUT_MS = 30_000;
+/** How much a client's `--help` may print before the check gives up on it. */
+export const HELP_MAX_BUFFER = 1_000_000;
+
+/**
+ * Run `command` with `args` once, in the bare client environment, and report what it
+ * printed. A `--help` that hangs or spews unbounded output must not hang the check or
+ * throw out of it: a timeout or an over-full output buffer is reported as a failed run
+ * naming the cause, so `checkCommands` turns it into a problem for that command.
+ * Any other spawn failure (the binary is missing, cannot execute) still throws: the
+ * install step, not the client, is broken then.
+ *
+ * @param {string} command
+ * @param {string[]} args
+ * @param {string} home an empty directory, used as HOME
+ * @param {{ timeoutMs?: number, maxBuffer?: number }} [limits]
+ * @returns {{ exitCode: number, stdout: string, stderr: string }}
+ */
+export function runClientHelp(command, args, home, { timeoutMs = HELP_TIMEOUT_MS, maxBuffer = HELP_MAX_BUFFER } = {}) {
+  const run = spawnSync(command, args, {
+    encoding: 'utf8',
+    env: clientEnv(home),
+    timeout: timeoutMs,
+    maxBuffer,
+  });
+  if (run.error) {
+    if (run.error.code === 'ETIMEDOUT') {
+      return { exitCode: 1, stdout: run.stdout ?? '', stderr: `--help timed out after ${timeoutMs}ms` };
+    }
+    if (run.error.code === 'ENOBUFS') {
+      return {
+        exitCode: 1,
+        stdout: run.stdout ?? '',
+        stderr: `--help printed more than ${maxBuffer} bytes`,
+      };
+    }
+    throw run.error;
+  }
+  return { exitCode: run.status ?? 1, stdout: run.stdout, stderr: run.stderr };
+}
+
 /** Installs each client version once, into a temporary directory, and runs it there. */
 function realBinaries() {
   const pins = JSON.parse(readFileSync(join(CHECKS, 'client-pins.json'), 'utf8'));
@@ -621,9 +665,7 @@ function realBinaries() {
     // A fresh, empty HOME for every run, removed afterwards, so nothing one run writes reaches the next.
     const home = mkdtempSync(join(tmpdir(), 'skill-commands-home-'));
     try {
-      const run = spawnSync(command, [...path, '--help'], { encoding: 'utf8', env: clientEnv(home) });
-      if (run.error) throw run.error;
-      return { exitCode: run.status ?? 1, stdout: run.stdout, stderr: run.stderr };
+      return runClientHelp(command, [...path, '--help'], home);
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
