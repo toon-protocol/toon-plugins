@@ -225,19 +225,33 @@ function joinContinuations(text) {
  * reads a comment, so `toon send x # use --bogus` names no flag. An fd-redirection is not
  * a word of the command at all: `2>&1`, `>&2`, `&>file` and `>&-` are dropped, and one
  * attached to a word (`send>&1`) ends that word without ending the command, so a flag
- * after a redirection is still the command's; a bare `&` still ends it.
+ * after a redirection is still the command's; a bare `&` still ends it. A redirection
+ * operator with no attached target (`&>`, `>&`, `2>&`, or one attached to a word such as
+ * `send&>`) also swallows the word after it, which is the target (`&> log.txt` names
+ * neither `&>` nor `log.txt`), because the shell reads that word as the file, not as a
+ * word of the command; one with an attached target (`>&2`, `&>file`, `>&-`) swallows
+ * nothing after it.
  *
  * @param {string} rest
  */
 function ownWords(rest) {
   const words = [];
   let quote = null;
+  let skipTarget = false;
   for (const word of rest.split(/\s+/).filter(Boolean)) {
     if (quote === null && word.startsWith('#')) break;
     quote = quoteAfter(word, quote);
+    if (skipTarget) {
+      skipTarget = false;
+      continue;
+    }
     if (word === '--') break;
     const cleaned = word.replace(/\d*[<>]&(?:-|\d+|[^\s|&;)]+)?|&>>?[^\s|&;)]*/g, '');
-    if (cleaned === '') continue;
+    if (cleaned === '') {
+      if (/^(?:\d*[<>]&|&>>?)$/.test(word)) skipTarget = true;
+      continue;
+    }
+    if (/(?:\d*[<>]&|&>>?)$/.test(word)) skipTarget = true;
     const operator = cleaned.search(/[|&;)]/);
     if (operator === -1) {
       words.push(cleaned);
