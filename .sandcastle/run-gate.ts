@@ -179,6 +179,13 @@ export async function runGate(sandbox: Sandbox, steps: readonly GateStep[]): Pro
 
 /** The prompt handed to a fix iteration. Concrete failure, no room to reinterpret the task. */
 export function fixPrompt(failure: GateFailure, attempt: number, maxAttempts: number): string {
+  // The output is untrusted text: a ``` in it would close the fence early, so
+  // the output after it reads as prose and — with an odd number of fences —
+  // the rules below land inside a code block instead of being instructions.
+  // Fence with one more backtick than the longest run the output holds, so no
+  // fence inside it can close this one, and the output stays verbatim.
+  const longest = failure.output.match(/`+/g)?.reduce((n, run) => Math.max(n, run.length), 0) ?? 0;
+  const fence = '`'.repeat(Math.max(3, longest + 1));
   return [
     `The repository gate is RED. This is fix attempt ${attempt} of ${maxAttempts}.`,
     '',
@@ -187,9 +194,9 @@ export function fixPrompt(failure: GateFailure, attempt: number, maxAttempts: nu
     `Exit code:    ${failure.exitCode}`,
     '',
     'Output:',
-    '```',
+    fence,
     failure.output,
-    '```',
+    fence,
     '',
     'Fix the cause and commit. Rules:',
     `- Re-run \`${failure.command}\` yourself and confirm it passes before you finish.`,

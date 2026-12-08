@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
-import { gateFromCi, runGate } from './run-gate.ts';
+import { fixPrompt, gateFromCi, runGate } from './run-gate.ts';
 
 const CI = `
 name: CI
@@ -165,4 +165,42 @@ test('a step containing single quotes survives the quoting', async () => {
   );
   assert.equal(result.failure!.exitCode, 3);
   assert.equal(result.failure!.output.trim(), "one quoted it's it's");
+});
+
+test('a triple backtick in the failure output cannot swallow the fix instructions into a code block', () => {
+  // An unterminated fence in the output (a test that prints one and then fails)
+  // used to close fixPrompt's fence early, so the "Fix the cause" instructions
+  // landed inside a code block instead of being instructions.
+  const failure = { step: 'Test', command: 'npm test', exitCode: 1, output: 'FAIL\n```\nhello' };
+  const lines = fixPrompt(failure, 1, 2).split('\n');
+  const outputAt = lines.indexOf('Output:');
+  const fence = lines[outputAt + 1]!;
+  assert.match(fence, /^`{3,}$/);
+  const closingAt = lines.indexOf(fence, outputAt + 2);
+  assert.notEqual(closingAt, -1);
+  assert.equal(lines.slice(outputAt + 2, closingAt).join('\n'), failure.output);
+  assert.equal(lines[closingAt + 2], 'Fix the cause and commit. Rules:');
+});
+
+test('failure output with paired fences, or a longer backtick run, stays inside one fence', () => {
+  for (const output of ['FAIL\n```\nhello\n```\nend', 'FAIL\n````\nhello']) {
+    const failure = { step: 'Test', command: 'npm test', exitCode: 1, output };
+    const lines = fixPrompt(failure, 1, 2).split('\n');
+    const outputAt = lines.indexOf('Output:');
+    const fence = lines[outputAt + 1]!;
+    assert.match(fence, /^`{3,}$/);
+    const closingAt = lines.indexOf(fence, outputAt + 2);
+    assert.notEqual(closingAt, -1);
+    assert.equal(lines.slice(outputAt + 2, closingAt).join('\n'), output);
+    assert.equal(lines[closingAt + 2], 'Fix the cause and commit. Rules:');
+  }
+});
+
+test('failure output without backticks still uses a plain triple-backtick fence', () => {
+  const failure = { step: 'Test', command: 'npm test', exitCode: 1, output: 'FAIL: plain' };
+  const lines = fixPrompt(failure, 1, 2).split('\n');
+  const outputAt = lines.indexOf('Output:');
+  assert.equal(lines[outputAt + 1], '```');
+  assert.equal(lines[outputAt + 2], 'FAIL: plain');
+  assert.equal(lines[outputAt + 3], '```');
 });
