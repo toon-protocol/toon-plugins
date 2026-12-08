@@ -43,7 +43,7 @@ test('a gate job in ci.yml becomes the gate: its run steps, in order', () => {
     [
       'npm ci',
       'npm run lint\nnpm test',
-      "cd 'web' && export CI='true' NAME='it'\\''s' && npm run build",
+      "cd 'web'\nexport CI='true' NAME='it'\\''s'\nnpm run build",
     ]
   );
   assert.equal(steps[0]!.name, 'Install');
@@ -84,6 +84,23 @@ test('a gate job with no runnable step runs nothing, and says so', () => {
   );
   assert.deepEqual(steps, []);
   assert.match(notes.join('\n'), /no runnable step/);
+});
+
+test('a step whose working-directory is missing fails the gate and runs none of its lines', async () => {
+  const { steps } = gateFromCi(
+    'jobs:\n  gate:\n    steps:\n      - name: In a missing folder\n        working-directory: no-such-dir\n        run: |\n          echo first-line-ran\n          echo second-line-ran\n'
+  );
+  const result = await quietly(() => runGate(dashLikeSandbox(tmpdir()), steps));
+  assert.equal(result.passed, false);
+  assert.doesNotMatch(result.failure!.output, /first-line-ran|second-line-ran/);
+});
+
+test('a step whose env export is its own line still sets the variable', async () => {
+  const { steps } = gateFromCi(
+    "jobs:\n  gate:\n    steps:\n      - name: With env\n        env:\n          MARKER: seen\n        run: test \"$MARKER\" = seen\n"
+  );
+  const result = await quietly(() => runGate(dashLikeSandbox(tmpdir()), steps));
+  assert.equal(result.passed, true);
 });
 
 test('a ci.yml that is not valid YAML is an error, not a silent empty gate', () => {

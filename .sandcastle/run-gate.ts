@@ -99,15 +99,21 @@ export function gateFromCi(ciYaml: string | null): Gate {
       notes.push(`Skipped "${name}": it uses a \${{ }} expression this runner cannot evaluate.`);
       return;
     }
-    let command = step.run.replace(/\n$/, '');
+    // The cd/export prefixes are their own lines, not `&&`-joined to the run block:
+    // under `bash -e` a failing command inside an AND list (other than its last) does
+    // not exit, so `cd <missing> && <first line>` would skip only the first line and
+    // run the rest in the wrong directory, passing the gate. As its own line a failing
+    // `cd` aborts the step, the way GitHub Actions fails a step whose working-directory
+    // is missing without running any of it.
+    const lines = [step.run.replace(/\n$/, '')];
     const env = Object.entries((step.env ?? {}) as Record<string, unknown>);
     if (env.length > 0) {
-      command = `export ${env.map(([k, v]) => `${k}=${shellQuote(String(v))}`).join(' ')} && ${command}`;
+      lines.unshift(`export ${env.map(([k, v]) => `${k}=${shellQuote(String(v))}`).join(' ')}`);
     }
     if (typeof step['working-directory'] === 'string') {
-      command = `cd ${shellQuote(step['working-directory'])} && ${command}`;
+      lines.unshift(`cd ${shellQuote(step['working-directory'])}`);
     }
-    steps.push({ name, command });
+    steps.push({ name, command: lines.join('\n') });
   });
 
   if (steps.length === 0) {
