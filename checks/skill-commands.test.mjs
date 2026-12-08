@@ -254,6 +254,65 @@ test('a shell comment names no command or flag, but a quoted `#` is not one', ()
   assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['send'], ['send'], ['send'], ['send']]);
 });
 
+test('collects a command introduced by `env` or `exec` (#138)', () => {
+  const text = [
+    '```sh',
+    'env TOON_RELAY=wss://relay.example toon send --bogus-flag',
+    'env toon send --bogus-flag',
+    'exec toon send --bogus-flag',
+    'echo ok && env FOO=1 toon channel status --bogus-flag',
+    'env -C /tmp toon send --bogus-flag',
+    'env --chdir /tmp toon send --bogus-flag',
+    'env --chdir=/tmp toon send --bogus-flag',
+    'env -C/tmp toon send --bogus-flag',
+    'env -S VAR=1 toon send --bogus-flag',
+    'env -C /tmp exec toon send --bogus-flag',
+    'env -C toon send --bogus-flag',
+    'exec -a name toon send --bogus-flag',
+    'exec -c toon send --bogus-flag',
+    'exec -l toon send --bogus-flag',
+    'exec -cl toon send --bogus-flag',
+    'exec -l -a name toon send --bogus-flag',
+    '```',
+  ].join('\n');
+
+  // `env -C toon send` runs `send` in directory `toon`, so it names no `toon` command.
+  assert.deepEqual(namedCommands(text, 'toon'), [
+    ['send'],
+    ['send'],
+    ['send'],
+    ['channel', 'status'],
+    ['send'],
+    ['send'],
+    ['send'],
+    ['send'],
+    ['send'],
+    ['send'],
+    ['send'],
+    ['send'],
+    ['send'],
+    ['send'],
+    ['send'],
+  ]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--bogus-flag' },
+    { command: ['send'], flag: '--bogus-flag' },
+    { command: ['send'], flag: '--bogus-flag' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['send'], flag: '--bogus-flag' },
+    { command: ['send'], flag: '--bogus-flag' },
+    { command: ['send'], flag: '--bogus-flag' },
+    { command: ['send'], flag: '--bogus-flag' },
+    { command: ['send'], flag: '--bogus-flag' },
+    { command: ['send'], flag: '--bogus-flag' },
+    { command: ['send'], flag: '--bogus-flag' },
+    { command: ['send'], flag: '--bogus-flag' },
+    { command: ['send'], flag: '--bogus-flag' },
+    { command: ['send'], flag: '--bogus-flag' },
+    { command: ['send'], flag: '--bogus-flag' },
+  ]);
+});
+
 test('a second command after a shell operator is read too, with its own flags', () => {
   const text = [
     'Run `toon y --a; toon z --b` or `nak event | toon-client send g.r --json`.',
