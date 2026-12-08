@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -8,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import {
   checkRepo,
   clientEnv,
+  extractReleaseTarball,
   inlineSpans,
   lockedClient,
   lowestSupportedVersion,
@@ -447,6 +449,24 @@ test('every pinned client lockfile installs only registry packages with integrit
       assert.ok(!entry.hasInstallScript, `${dir}: ${name} has an install script`);
     }
   }
+});
+
+test('a toon release tarball extracts where its recorded owner cannot be restored', () => {
+  // The release tarball records uid/gid 1001. GNU tar run as root restores that
+  // owner, so a plain extraction fails where chown to that id is not permitted
+  // (root in a container) instead of installing the client.
+  const dir = mkdtempSync(join(tmpdir(), 'skill-commands-tar-'));
+  const src = join(dir, 'src');
+  mkdirSync(src);
+  writeFileSync(join(src, 'toon'), 'fake binary');
+  const archive = join(dir, 'toon.tar.gz');
+  execFileSync('tar', ['--owner=1001', '--group=1001', '-czf', archive, '-C', src, 'toon']);
+  const dest = join(dir, 'dest');
+  mkdirSync(dest);
+
+  extractReleaseTarball(archive, dest);
+
+  assert.equal(readFileSync(join(dest, 'toon'), 'utf8'), 'fake binary');
 });
 
 test('picks the release asset for the host platform', () => {
