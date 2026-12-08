@@ -293,16 +293,18 @@ test('a command inside backtick substitution is read too, and the outer command 
     'echo `date` `toon version --short`',
     'toon send \\`r\\` --max-fee 3',
     'toon send `r --max-fee 3',
+    'echo \\`x `toon send --bogus-flag` ',
     '```',
   ].join('\n');
 
-  assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['send'], ['version'], ['send'], ['send']]);
+  assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['send'], ['version'], ['send'], ['send'], ['send']]);
   assert.deepEqual(namedFlags(text, 'toon'), [
     { command: ['send'], flag: '--bogus-flag' },
     { command: ['send'], flag: '--max-fee' },
     { command: ['version'], flag: '--short' },
     { command: ['send'], flag: '--max-fee' },
     { command: ['send'], flag: '--max-fee' },
+    { command: ['send'], flag: '--bogus-flag' },
   ]);
 });
 

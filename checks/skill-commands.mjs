@@ -153,6 +153,12 @@ function shellCommands(line) {
       segments.push(current);
       current = '';
       i += 1;
+    } else if (line[i] === '\\' && line[i + 1] === '`') {
+      // A backtick escaped with `\` is literal, not a delimiter: keep it with the
+      // current command, or it would open a substitution and swallow the real one
+      // after it (`echo \`x `toon send`` must still name the inner `send`).
+      current += '\\`';
+      i += 2;
     } else if (line[i] === '`') {
       const close = closingBacktick(line, i);
       if (close === -1) {
