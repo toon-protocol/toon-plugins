@@ -53,3 +53,14 @@ test('off Actions, an issues-only token written in .sandcastle/.env is used', ()
   assert.equal(sandboxSecrets(host, { SANDBOX_GH_TOKEN: 'github_pat_issues_only' }).GH_TOKEN, 'github_pat_issues_only');
   assert.equal(sandboxSecrets(host, { GH_TOKEN: 'github_pat_older_setup' }).GH_TOKEN, 'github_pat_older_setup');
 });
+
+test('a whitespace-only CLAUDE_CODE_OAUTH_TOKEN is not forwarded, and a padded one is trimmed', () => {
+  const host = { SANDBOX_GH_TOKEN: 'ghs_issues_only' };
+  assert.deepEqual(sandboxSecrets({ ...host, CLAUDE_CODE_OAUTH_TOKEN: '   \n\t' }), {
+    GH_TOKEN: 'ghs_issues_only',
+  });
+  assert.equal(
+    sandboxSecrets({ ...host, CLAUDE_CODE_OAUTH_TOKEN: '  claude-credential\n' }).CLAUDE_CODE_OAUTH_TOKEN,
+    'claude-credential'
+  );
+});

@@ -105,7 +105,12 @@ export function sandboxSecrets(
   envFile: Record<string, string> = readSandcastleEnv()
 ): Record<string, string> {
   const env: Record<string, string> = {};
-  if (host.CLAUDE_CODE_OAUTH_TOKEN) env.CLAUDE_CODE_OAUTH_TOKEN = host.CLAUDE_CODE_OAUTH_TOKEN;
+  // A whitespace-only value is no credential: without the trim it is truthy,
+  // so a mis-pasted token would reach the container and claude-code would fail
+  // auth with a confusing "Not logged in" instead of starting unauthenticated
+  // the way an absent token does. Same trim SANDBOX_GH_TOKEN already gets.
+  const claudeToken = host.CLAUDE_CODE_OAUTH_TOKEN?.trim();
+  if (claudeToken) env.CLAUDE_CODE_OAUTH_TOKEN = claudeToken;
   if (host.SANDBOX_GH_TOKEN) {
     env.GH_TOKEN = host.SANDBOX_GH_TOKEN;
   } else if (host.GITHUB_ACTIONS === 'true') {
