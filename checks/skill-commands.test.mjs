@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import {
   checkRepo,
   clientEnv,
+  downloadFile,
   inlineSpans,
   lockedClient,
   lowestSupportedVersion,
@@ -458,4 +459,49 @@ test('picks the release asset for the host platform', () => {
 test('fails with a clear message on a platform toon publishes no asset for', () => {
   assert.throws(() => releasePlatform('darwin', 'x64'), /no release asset for macOS on x86_64/);
   assert.throws(() => releasePlatform('win32', 'x64'), /no release asset for win32/);
+});
+
+/** A fake `curl` on PATH that runs `script`, in a fresh temp dir. */
+function fakeCurl(script) {
+  const dir = mkdtempSync(join(tmpdir(), 'skill-commands-curl-'));
+  const path = join(dir, 'curl');
+  writeFileSync(path, script);
+  chmodSync(path, 0o755);
+  return dir;
+}
+
+/** Run `fn` with `dir` first on PATH, restoring PATH afterwards. */
+function withCurlOnPath(dir, fn) {
+  const previousPath = process.env.PATH;
+  process.env.PATH = `${dir}${delimiter}${previousPath ?? ''}`;
+  try {
+    return fn();
+  } finally {
+    process.env.PATH = previousPath;
+  }
+}
+
+test('a download passes -fsSL, the destination and the URL to curl', () => {
+  const dir = fakeCurl('#!/bin/sh\necho "$@" > "$0.args"\n');
+  const dest = join(dir, 'toon.tar.gz');
+  withCurlOnPath(dir, () =>
+    downloadFile('https://example.invalid/toon-v0.3.0-linux-x86_64.tar.gz', dest),
+  );
+  assert.equal(
+    readFileSync(join(dir, 'curl.args'), 'utf8').trim(),
+    `-fsSL -o ${dest} https://example.invalid/toon-v0.3.0-linux-x86_64.tar.gz`,
+  );
+});
+
+test('a stalled download fails after the timeout instead of hanging the check', () => {
+  const dir = fakeCurl('#!/bin/sh\nexec sleep 30\n');
+  assert.throws(
+    () =>
+      withCurlOnPath(dir, () =>
+        downloadFile('https://example.invalid/toon.tar.gz', join(dir, 'out.tar.gz'), {
+          timeoutMs: 100,
+        }),
+      ),
+    /Download of https:\/\/example\.invalid\/toon\.tar\.gz timed out after 100ms/,
+  );
 });
