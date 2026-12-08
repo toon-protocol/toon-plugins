@@ -47,7 +47,14 @@ const [owner, repo] = (
   gh(['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner']).trim()
 ).split('/') as [string, string];
 
-function facts(number: number): IssueFacts {
+/** The issue's facts, or null when the number is not an issue at all — a pull
+ * request number, or a number that was never opened. The GraphQL `issue`
+ * field is unresolvable for those, so `gh` exits non-zero; that is a skip,
+ * not a sweep failure. Any other `gh` failure (auth, network, …) still
+ * throws, so a broken sweep fails loudly instead of silently selecting
+ * nothing. A literal `null` answer, should `gh` ever print one with exit 0,
+ * is the same skip. */
+function facts(number: number): IssueFacts | null {
   const query = `query($owner:String!,$repo:String!,$num:Int!){
     repository(owner:$owner,name:$repo){
       issue(number:$num){
@@ -58,21 +65,27 @@ function facts(number: number): IssueFacts {
       }
     }
   }`;
-  const out = gh([
-    'api',
-    'graphql',
-    '-f',
-    `query=${query}`,
-    '-F',
-    `owner=${owner}`,
-    '-F',
-    `repo=${repo}`,
-    '-F',
-    `num=${number}`,
-    '--jq',
-    '.data.repository.issue',
-  ]);
-  return JSON.parse(out) as IssueFacts;
+  let out: string;
+  try {
+    out = gh([
+      'api',
+      'graphql',
+      '-f',
+      `query=${query}`,
+      '-F',
+      `owner=${owner}`,
+      '-F',
+      `repo=${repo}`,
+      '-F',
+      `num=${number}`,
+      '--jq',
+      '.data.repository.issue',
+    ]);
+  } catch (error) {
+    if (error instanceof Error && /Could not resolve to an Issue/.test(error.message)) return null;
+    throw error;
+  }
+  return JSON.parse(out) as IssueFacts | null;
 }
 
 /** Issue numbers referenced under a `## Blocked by` heading, up to the next heading. */
@@ -128,27 +141,54 @@ function candidates(): number[] {
       throw new Error(`Expected an issue number, got ${JSON.stringify(only)}.`);
     return [Number(only)];
   }
-  const list = gh([
-    'issue',
-    'list',
-    '--state',
-    'open',
-    '--label',
-    READY_LABEL,
-    '--limit',
-    '200',
-    '--json',
-    'number',
-    '--jq',
-    '[.[].number]',
-  ]);
-  return JSON.parse(list) as number[];
+  // `gh issue list --limit 200` capped the sweep: with more ready issues than
+  // the limit, later ones were silently never selected. Walk the search cursor
+  // instead, so every open ready-for-agent issue is a candidate. (GitHub's
+  // search itself returns at most 1000 results; this repository is far from
+  // that, and the sweep would need a different listing to pass it.)
+  const query = `query($search:String!,$after:String){
+    search(query:$search,type:ISSUE,first:100,after:$after){
+      pageInfo{ hasNextPage endCursor }
+      nodes{ ... on Issue{ number } }
+    }
+  }`;
+  const numbers: number[] = [];
+  let after: string | null = null;
+  for (;;) {
+    const args = [
+      'api',
+      'graphql',
+      '-f',
+      `query=${query}`,
+      '-F',
+      `search=repo:${owner}/${repo} is:open is:issue label:"${READY_LABEL}"`,
+    ];
+    if (after !== null) args.push('-F', `after=${after}`);
+    args.push(
+      '--jq',
+      '{numbers: [.data.search.nodes[].number], hasNextPage: .data.search.pageInfo.hasNextPage, endCursor: .data.search.pageInfo.endCursor}',
+    );
+    const page = JSON.parse(gh(args)) as {
+      numbers: number[];
+      hasNextPage: boolean;
+      endCursor: string | null;
+    };
+    numbers.push(...page.numbers);
+    if (!page.hasNextPage) break;
+    after = page.endCursor;
+  }
+  return numbers;
 }
 
 function main() {
   const ready: number[] = [];
   for (const number of candidates()) {
-    const skip = reasonToSkip(facts(number));
+    const issue = facts(number);
+    if (issue === null) {
+      console.error(`#${number}: skip (not an issue)`);
+      continue;
+    }
+    const skip = reasonToSkip(issue);
     if (skip) {
       console.error(`#${number}: skip (${skip})`);
     } else {
