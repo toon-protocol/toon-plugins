@@ -11,8 +11,9 @@
 //   - the gate job is the job named `gate`, else the job named `checks`;
 //   - `uses:` steps (checkout, toolchain setup, caches) are not commands and are left
 //     out, because the sandbox image is its own environment;
-//   - a step this runner cannot run faithfully (an `if:` condition, or a `${{ }}`
-//     expression) is skipped, and the skip is reported, never silent;
+//   - a step this runner cannot run faithfully (an `if:` condition, a `${{ }}`
+//     expression, or a non-bash `shell:`) is skipped, and the skip is reported,
+//     never silent;
 //   - `working-directory:` and `env:` on a step are applied to it.
 //
 // When there is no ci.yml, or no gate job in it, or no runnable step, THE GATE RUNS
@@ -66,6 +67,7 @@ interface CiStep {
   run?: unknown;
   uses?: unknown;
   if?: unknown;
+  shell?: unknown;
   env?: unknown;
   'working-directory'?: unknown;
 }
@@ -98,6 +100,21 @@ export function gateFromCi(ciYaml: string | null): Gate {
     if (JSON.stringify(step).includes('${{')) {
       notes.push(`Skipped "${name}": it uses a \${{ }} expression this runner cannot evaluate.`);
       return;
+    }
+    // The runner executes every collected step under bash. A step that declares
+    // another shell (python, sh, pwsh, ...) would run as bash text and fail with
+    // a syntax error, turning a green CI gate red. `sh` is not bash either: the
+    // sandbox's sh is dash, which has no pipefail. A `bash` value with extra
+    // flags (e.g. `bash --noprofile --norc`) is still bash, so it runs.
+    if (step.shell !== undefined) {
+      const shellWord =
+        typeof step.shell === 'string' ? step.shell.trim().split(/\s+/)[0] : undefined;
+      if (shellWord !== 'bash') {
+        notes.push(
+          `Skipped "${name}": it uses shell \`${String(step.shell)}\`, which this runner cannot run faithfully.`
+        );
+        return;
+      }
     }
     let command = step.run.replace(/\n$/, '');
     const env = Object.entries((step.env ?? {}) as Record<string, unknown>);
