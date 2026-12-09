@@ -56,7 +56,9 @@ export const CLIENTS = {
 /**
  * Every command a skill file names, as its command path: an inline code span that
  * starts with `<binary> `, and a line of a code block that does. The path is the
- * leading plain words; a value (`<placeholder>`, `g.toon.relay`) or a flag ends it.
+ * leading plain words — sentence punctuation after a word (`` `toon send.` ``) is the
+ * prose around the command, not part of it; a value (`<placeholder>`, `g.toon.relay`)
+ * or a flag ends it.
  *
  * @param {string} text
  * @param {string} binary
@@ -80,7 +82,7 @@ export function namedFlags(text, binary) {
     const command = commandPath(rest);
     const flags = rest
       .split(/\s+/)
-      .map((word) => word.match(/^(--[a-z][a-z0-9-]*)(?:=.*|[.,:]+)?$/)?.[1])
+      .map((word) => word.match(/^(--[a-z][a-z0-9-]*)(?:=.*|[.,:!?]+)?$/)?.[1])
       .filter((flag) => flag !== undefined && flag !== '--help');
     return [...new Set(flags)].map((flag) => ({ command, flag }));
   });
@@ -284,8 +286,12 @@ function splitCodeBlocks(text) {
 function commandPath(rest) {
   const path = [];
   for (const word of rest.split(/\s+/).filter(Boolean)) {
-    if (!/^[a-z-]+$/.test(word) || word.startsWith('-')) break;
-    path.push(word);
+    // Sentence punctuation after a word (`toon send.`) is the prose around the
+    // command, not part of it: strip it before the plain-word test, or the word
+    // ends the path here and the command is never checked.
+    const plain = word.replace(/[.,:!?]+$/, '');
+    if (!/^[a-z-]+$/.test(plain) || plain.startsWith('-')) break;
+    path.push(plain);
   }
   return path;
 }
