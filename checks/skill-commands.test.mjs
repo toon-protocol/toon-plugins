@@ -132,6 +132,55 @@ test('a toon-client skill naming an unknown toon-client command, or a bare toon 
   assert.match(problems.join('\n'), /names `toon send`, but only toon-cli skills may name `toon` commands/);
 });
 
+test('a command word followed by sentence punctuation is still checked', () => {
+  const text =
+    'Run `toon send.`, `toon channel list,`, `toon up:` and `toon send...` — or `toon frobnicate!` and `toon send?`.';
+
+  assert.deepEqual(namedCommands(text, 'toon'), [
+    ['send'],
+    ['channel', 'list'],
+    ['up'],
+    ['send'],
+    ['frobnicate'],
+    ['send'],
+  ]);
+});
+
+test('a flag followed by sentence punctuation is still checked', () => {
+  assert.deepEqual(namedFlags('Run `toon send --bogus!` and `toon up --bogus?`.', 'toon'), [
+    { command: ['send'], flag: '--bogus' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
+test('a made-up subcommand hidden by a trailing period fails', async () => {
+  const root = repo({
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md': sendingWithToonCli(
+      'Run `toon frobnicate.` to try it.',
+    ),
+  });
+  const { runHelp } = binaries('toon@0.3.0 --version');
+
+  assert.deepEqual(await checkRepo(root, runHelp), [
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md: `toon frobnicate` is not a command' +
+      ' of toon 0.3.0 (`toon frobnicate --help` exited 2): error: unrecognized subcommand',
+  ]);
+});
+
+test('a made-up flag hidden by a trailing exclamation mark fails', async () => {
+  const root = repo({
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md': sendingWithToonCli(
+      'Run `toon send --bogus!` to try it.',
+    ),
+  });
+  const { runHelp } = binaries('toon@0.3.0 send');
+
+  assert.deepEqual(await checkRepo(root, runHelp), [
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md: `toon send --bogus` is not a flag' +
+      ' of toon 0.3.0 (neither `toon send --help` nor `toon --help` names it)',
+  ]);
+});
+
 test('collects the long flags each named command passes', () => {
   const text = [
     'Run `toon event publish --kind 1 --relay=wss://r --help` or `toon-client send -H a:b --amount 5`.',
