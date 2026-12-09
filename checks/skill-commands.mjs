@@ -175,8 +175,13 @@ function joinContinuations(text) {
   let pending = null;
   for (const line of text.split('\n')) {
     const joined = pending === null ? line : `${pending} ${line.trimStart()}`;
-    if (/\\\s*$/.test(joined)) {
-      pending = joined.replace(/\s*\\\s*$/, '');
+    // A trailing backslash continues the line only when it is not itself
+    // escaped: `\\` at end of line is a literal backslash, so the line ends
+    // there and the next line is its own command.
+    const stripped = joined.replace(/\s+$/, '');
+    const trailing = stripped.match(/\\+$/)?.[0].length ?? 0;
+    if (trailing % 2 === 1) {
+      pending = stripped.slice(0, -1);
     } else {
       lines.push(joined);
       pending = null;

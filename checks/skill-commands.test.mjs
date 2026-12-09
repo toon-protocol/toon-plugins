@@ -312,6 +312,23 @@ test('a flag on a line continued with a backslash is the command\'s', () => {
   ]);
 });
 
+test('an escaped backslash at end of line is not a continuation', () => {
+  // In the shell `\\` is a literal backslash, so the line ends there: the
+  // next line is its own command, not a continuation of the first.
+  const text = ['```sh', 'toon send foo\\\\', 'toon bogus-cmd x', '```'].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['bogus-cmd', 'x']]);
+});
+
+test('three trailing backslashes still continue the line', () => {
+  // `\\\` is an escaped literal backslash plus a real continuation, so the
+  // next line's words still join the same command.
+  const text = ['```sh', 'toon send foo\\\\\\', '  --bogus-flag', '```'].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [{ command: ['send'], flag: '--bogus-flag' }]);
+});
+
 test('a made-up word in the middle of a command path fails, not only the last one', async () => {
   const root = repo({
     'plugins/toon-client/skills/sending-with-toon-client/SKILL.md': sendingWithToonClient(
