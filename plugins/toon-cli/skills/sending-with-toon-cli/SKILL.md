@@ -206,21 +206,32 @@ signed tip receipt, which is never published. `--amount` is what you send, not w
 ## Git repositories
 
 `git`'s events are ordinary events, and its upload authorizations (kind `24242`) are signed
-without publishing, as above. `toon` makes no request to a Blossom server.
+without publishing, as above. The upload itself is a paid request through the connector's
+upload route, sent with `toon send`; `toon` makes no direct HTTP request to the Blossom server.
 
 - `HEAD` and `GET` are free and go straight to the Blossom server over `https`, with any HTTP
   client.
 - `PUT /upload` is a paid request through the connector's upload route, not a request to the
   server. Find the route with `toon describe <connector-url>`: look for a route ending in
   `.blossom.upload`.
-- `toon` 0.3 cannot pay for that request: its `send` cannot set the `Authorization: Nostr …` or
-  `X-SHA-256` headers
-  ([toon_cli#270](https://github.com/toon-protocol/toon_cli/issues/270)).
-- Today a push needs `toon-client` for the uploads: follow the `sending-with-toon-client` skill's
-  "Uploading to a Blossom server" section, with each kind `24242` authorization signed by the
-  agent identity using `toon event sign`.
-- Without `toon-client`, stop before the first upload and tell the operator. Do not publish a
-  `30618` that points at blobs that were never uploaded.
+- Pay it with `toon send`: sign the authorization with `toon event sign --kind 24242` (as
+  above) and encode the signed event as unpadded base64url, then send the object bytes with
+  the authorization and the blob id as headers. Leave `--path` unset: the default `/` is the
+  route's own path (the upload), so `--path /upload` would ask for `/upload/upload`. Learn
+  the amount first with a probe carrying the same request, then pay it:
+
+  ```
+  toon probe <upload-address> --method PUT --body <file> --header 'Authorization: Nostr <base64url 24242>' --header 'X-SHA-256: <blob id>' --header 'Content-Type: application/octet-stream' --json
+  toon send <upload-address> --amount <cost> --method PUT --body <file> --header 'Authorization: Nostr <base64url 24242>' --header 'X-SHA-256: <blob id>' --header 'Content-Type: application/octet-stream' --yes
+  ```
+
+  `toon send` gained `--header` after 0.3, so the version this skill covers, 0.6, pays for the
+  upload itself ([toon_cli#270](https://github.com/toon-protocol/toon_cli/issues/270));
+  `toon-client` is an alternative, not a requirement — its "Uploading to a Blossom server"
+  section shows the same request.
+- A `201` in the send report's `response` is accepted: check that its descriptor's `sha256`
+  is your blob id before going on. Do not publish a `30618` that points at blobs that were
+  never uploaded.
 
 ## Relay settings the data skills mention
 
