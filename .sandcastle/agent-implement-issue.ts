@@ -37,6 +37,7 @@ import { docker } from '@ai-hero/sandcastle/sandboxes/docker';
 import { sandboxSecrets } from './sandbox-secrets.ts';
 import { mintAppToken } from './mint-app-token.ts';
 import { fixPrompt, loadGate, runGate } from './run-gate.ts';
+import { BLOCKED_SIGNAL, COMPLETE_SIGNAL, implementOutcome, noSignalError } from './implement-outcome.ts';
 
 const issueNumber: string = (() => {
   const value = process.env.SANDCASTLE_ISSUE_NUMBER?.trim();
@@ -218,20 +219,31 @@ async function main() {
     //    on a large ticket, each continuing from the previous one's commits.
     const implement = await sandbox.run({
       name: 'implement',
-      completionSignal: ['<promise>COMPLETE</promise>', '<promise>BLOCKED</promise>'],
+      completionSignal: [COMPLETE_SIGNAL, BLOCKED_SIGNAL],
       maxIterations: 10,
       agent: sandcastle.claudeCode('claude-sonnet-5-5'),
       promptFile: './.sandcastle/implement-prompt.md',
       promptArgs: { ISSUE_URL: issue.url, ISSUE_NUMBER: issueNumber, BRANCH: branch },
     });
 
+    const outcome = implementOutcome(implement.completionSignal);
+
     // A session that stops blocked has explained why on the issue. Ending here keeps
     // the runner from starting nine more sessions that hit the same blocker and post
     // the same comment (toon-protocol/slop_machine#37 did exactly that).
-    if (implement.completionSignal === '<promise>BLOCKED</promise>') {
+    if (outcome === 'blocked') {
       throw new Error(
         'The implement session stopped blocked. It explained why in a comment on the issue.'
       );
+    }
+
+    // A run that exhausts its sessions without signalling COMPLETE finished
+    // nothing: the tenth session ended unfinished, so no handoff resumes it
+    // and the work must not be presented as done. Publish what exists so the
+    // partial work survives, then fail instead of opening a PR.
+    if (outcome === 'no-signal') {
+      const published = await pushBranch(sandbox, 'push:implement', { bestEffort: true });
+      throw new Error(noSignalError(published, branch));
     }
 
     // What matters is whether the branch has work on it, not whether this session
