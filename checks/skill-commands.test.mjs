@@ -285,6 +285,46 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command introduced by `env` or `exec` is read too, with its own flags', () => {
+  const text = [
+    '```',
+    'env TOON_RELAY=wss://relay.example toon send --bogus-flag',
+    'env toon channel status --bogus-flag',
+    'exec toon event publish --bogus-flag',
+    'echo ok && env FOO=1 toon channel close --bogus-flag',
+    'env -i -u HOME -- toon version --bogus-flag',
+    'env FOO="a b" BAR=\'c d\' toon query --bogus-flag',
+    'time exec env FOO=1 toon ping --bogus-flag',
+    'env FOO=1 printenv',
+    'exec >log.txt',
+    'env TOON=toon send --bogus-flag',
+    'echo env toon send --bogus-flag',
+    'env FOO=1 toon-client send --other-bogus',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [
+    ['send'],
+    ['channel', 'status'],
+    ['event', 'publish'],
+    ['channel', 'close'],
+    ['version'],
+    ['query'],
+    ['ping'],
+  ]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--bogus-flag' },
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['event', 'publish'], flag: '--bogus-flag' },
+    { command: ['channel', 'close'], flag: '--bogus-flag' },
+    { command: ['version'], flag: '--bogus-flag' },
+    { command: ['query'], flag: '--bogus-flag' },
+    { command: ['ping'], flag: '--bogus-flag' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [{ command: ['send'], flag: '--other-bogus' }]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
