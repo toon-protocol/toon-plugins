@@ -73,13 +73,20 @@ export function readSandcastleEnv(repoDir: string = process.cwd()): Record<strin
   }
   const vars: Record<string, string> = {};
   for (const line of content.split('\n')) {
-    const trimmed = line.trim();
+    // Accept the common dotenv forms: an optional `export ` prefix and a
+    // trailing comment. A `#` only starts a comment when whitespace precedes
+    // it (or it follows a quoted value), so a `#` inside a token is kept.
+    const trimmed = line.trim().replace(/^export\s+/, '');
     if (!trimmed || trimmed.startsWith('#')) continue;
     const eq = trimmed.indexOf('=');
     if (eq === -1) continue;
     let value = trimmed.slice(eq + 1).trim();
-    if (value.length >= 2 && (value[0] === '"' || value[0] === "'") && value.at(-1) === value[0]) {
-      value = value.slice(1, -1);
+    if (value[0] === '"' || value[0] === "'") {
+      const end = value.indexOf(value[0], 1);
+      if (end !== -1) value = value.slice(1, end);
+    } else {
+      const comment = value.match(/\s#/);
+      if (comment) value = value.slice(0, comment.index).trimEnd();
     }
     vars[trimmed.slice(0, eq).trim()] = value;
   }
