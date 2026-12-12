@@ -26,8 +26,12 @@
 
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
+import { hasOwnPr, type ListedPr } from './own-pr.ts';
 
 const READY_LABEL = 'ready-for-agent';
+
+// The branch the factory's PRs target (see agent-implement-issue.ts).
+const BASE = 'main';
 
 interface IssueFacts {
   number: number;
@@ -95,9 +99,12 @@ function hasOpenPr(number: number): boolean {
     '--state',
     'open',
     '--json',
-    'number',
+    'number,baseRefName,isCrossRepository',
   ]);
-  return (JSON.parse(prs) as unknown[]).length > 0;
+  // `gh pr list --head` matches the branch name only, so a fork PR from a
+  // same-named branch would otherwise make the ticket look taken. Only our
+  // own PR (same repo, targeting BASE) counts.
+  return hasOwnPr(JSON.parse(prs) as ListedPr[], BASE);
 }
 
 /** Why `issue` cannot start now, or null when it can. */
