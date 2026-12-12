@@ -86,11 +86,13 @@ async function githubJson(
   path: string,
   jwt: string,
   method: 'GET' | 'POST',
-  body?: unknown
+  body?: unknown,
+  timeoutMs = 30_000
 ): Promise<unknown> {
   const res = await fetch(`https://api.github.com${path}`, {
     method,
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    signal: AbortSignal.timeout(timeoutMs),
     headers: {
       Authorization: `Bearer ${jwt}`,
       Accept: 'application/vnd.github+json',
@@ -125,7 +127,7 @@ const TOKEN_PERMISSIONS = {
  * `GH_TOKEN` when they are absent. Throws if neither is available, since every
  * caller needs *some* credential.
  */
-export async function mintAppToken(): Promise<MintedToken> {
+export async function mintAppToken(timeoutMs = 30_000): Promise<MintedToken> {
   const appId = process.env.APP_ID?.trim();
   const privateKey = process.env.APP_PRIVATE_KEY;
 
@@ -144,7 +146,7 @@ export async function mintAppToken(): Promise<MintedToken> {
 
   // The App is installed org-wide; ask GitHub which installation covers this
   // repo rather than hard-coding an installation id.
-  const installation = (await githubJson(`/repos/${nameWithOwner()}/installation`, jwt, 'GET')) as {
+  const installation = (await githubJson(`/repos/${nameWithOwner()}/installation`, jwt, 'GET', undefined, timeoutMs)) as {
     id?: number;
   };
   if (typeof installation.id !== 'number') {
@@ -162,7 +164,8 @@ export async function mintAppToken(): Promise<MintedToken> {
     `/app/installations/${installation.id}/access_tokens`,
     jwt,
     'POST',
-    { repositories: [repo.slice(repo.indexOf('/') + 1)], permissions: TOKEN_PERMISSIONS }
+    { repositories: [repo.slice(repo.indexOf('/') + 1)], permissions: TOKEN_PERMISSIONS },
+    timeoutMs
   )) as { token?: string; repositories?: { full_name?: string }[] };
   if (!minted.token) {
     throw new Error('GitHub returned an installation-token response with no `token` field.');
