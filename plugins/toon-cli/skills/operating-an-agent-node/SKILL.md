@@ -365,7 +365,8 @@ spending limit; `toon event query <ws-url> --filter <json>` reads a relay. Publi
 to someone else's relay is `toon event publish --relay <ws-url> --yes` and needs a peering that
 reaches that relay's connector, or it fails with `peering_needed` and pays nothing. It sends
 the relay's price; if a connector in between charges to forward and rejects the write with
-`F03`, read `cost` from the rejected packet's report and state it with `--amount <cost>` (below
+`F03`, read `cost` from the rejected packet's report (top-level `cost` in `--json`, a string,
+as in `toon send` and `toon probe`) and state it with `--amount <cost>` (below
 the relay's price is refused); treat `"complete": false` as a floor, not the whole cost, and do
 not raise the amount step by step.
 `toon relay subscribe <ws-url> --filter <json> --amount <n> --yes` buys the live feed of another
@@ -381,8 +382,10 @@ from it, and `last_error` says what went wrong; `feed` is null when the supervis
 Do not infer delivery from your own relay holding or lacking an event. It is not the follow list,
 which is an event you publish. It is the same as publishing in one way: if a connector in
 between rejects its packets with `F03`,
-read `cost` from the rejected packet's report (`response.cost`) and state it with
-`--packet-amount <cost>`, treating `"complete": false` as a floor; `--amount` stays the total,
+read `cost` from the rejected packet's report and state it with
+`--packet-amount <cost>`, treating `"complete": false` as a floor. Here the rejected
+packet's report is under `response` in `--json`, so its cost is `response.cost`, unlike
+`toon send`, `toon probe` and `toon event publish`, where `cost` is at the top level; `--amount` stays the total,
 paid as whole packets of that amount, and each packet still credits only the subscribe price.
 
 ### Private messages

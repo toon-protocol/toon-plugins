@@ -209,6 +209,9 @@ NIP-01 filter, and costs nothing. A data skill's read is the filter, given as `-
 toon event query <ws-url> --filter '{"kinds":[1],"authors":["<key>"],"limit":20}'
 ```
 
+- Reading another relay needs no agent node, no passphrase and no wallet: `toon event query`
+  works on a machine where `toon init` never ran, and writes nothing. Only your own relay and
+  `--following` need your node.
 - Your own relay is read at the `ws://host:port` that `toon status` prints for it (`read_address`
   of the app `relay` in `toon status --json`). It is not the write address the status also shows.
 - With `--following`, `authors` is the keys in your follow list (the newest kind 3 you signed, on
@@ -368,8 +371,9 @@ upload itself is a paid request through the connector, carried by `toon send`.
      --header 'Content-Type: application/octet-stream' --body <file>
    ```
 
-   The probe's report is `rejected` with `F06` and pays nothing; its `cost` is the amount to
-   send (1010 for a 36-byte file on the devnet).
+   The probe's report is `rejected` with `F06` and pays nothing. With `--json`, `cost` is at
+   the top level of the report, as a string of base units (`"cost":"1010"` for a 36-byte file
+   on the devnet): that is the amount to send.
 4. **Send the bytes**, as they are, with that cost as `--amount`:
 
    ```
@@ -410,6 +414,9 @@ HOME="$D" TOON_PASSPHRASE_FILE="$D/passphrase" toon wallet show
 HOME="$D" TOON_PASSPHRASE_FILE="$D/passphrase" toon event sign --kind 1 --content 'from the second key'
 ```
 
+- `toon init` in the second home does not touch the agent node you run: it writes only under
+  the home it is given, and starts nothing. Only `toon up` (without `--foreground`) installs the
+  one `systemd --user` unit a machine has, which is why the second home never runs it.
 - Write the passphrase file before `toon init`: `init` reads it to seal the keystore. Without the
   operator's choice of passphrase, a random one in a file only you can read (mode `600`, as above)
   is right.
