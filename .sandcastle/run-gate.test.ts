@@ -43,7 +43,7 @@ test('a gate job in ci.yml becomes the gate: its run steps, in order', () => {
     [
       'npm ci',
       'npm run lint\nnpm test',
-      "cd 'web' && export CI='true' NAME='it'\\''s' && npm run build",
+      "cd 'web'\nexport CI='true' NAME='it'\\''s'\nnpm run build",
     ]
   );
   assert.equal(steps[0]!.name, 'Install');
@@ -152,6 +152,15 @@ test('each step runs with -e: a failing line stops the step', async () => {
   );
   assert.equal(result.passed, false);
   assert.doesNotMatch(result.failure!.output, /after/);
+});
+
+test('a multi-line step with a missing working-directory fails and runs none of its lines', async () => {
+  const { steps } = gateFromCi(
+    'jobs:\n  gate:\n    steps:\n      - working-directory: no-such-dir\n        run: |\n          echo first-line\n          echo second-line\n'
+  );
+  const result = await quietly(() => runGate(dashLikeSandbox(tmpdir()), steps));
+  assert.equal(result.passed, false);
+  assert.doesNotMatch(result.failure!.output, /first-line|second-line/);
 });
 
 test('each step runs with pipefail: a failure early in a pipe fails the step', async () => {
