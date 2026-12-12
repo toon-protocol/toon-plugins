@@ -148,6 +148,36 @@ test('collects the long flags each named command passes', () => {
   assert.deepEqual(namedFlags(text, 'toon-client'), [{ command: ['send'], flag: '--amount' }]);
 });
 
+test('a quoted flag is still the command\'s flag', () => {
+  const text = [
+    'Run `toon send "--made-up"` or `toon send \'--relay\' r`.'
+    '```',
+    'toon send "--max-fee" 3',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--made-up' },
+    { command: ['send'], flag: '--relay' },
+    { command: ['send'], flag: '--max-fee' },
+  ]);
+});
+
+test('a quoted made-up flag fails, instead of hiding from the check', async () => {
+  const root = repo({
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md': sendingWithToonCli(
+      'Run `toon send "--made-up"`.',
+    ),
+  });
+
+  const { runHelp } = binaries('toon@0.3.0 --version', 'toon@0.3.0 send');
+
+  assert.deepEqual(await checkRepo(root, runHelp), [
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md: `toon send --made-up` is not a flag' +
+      ' of toon 0.3.0 (neither `toon send --help` nor `toon --help` names it)',
+  ]);
+});
+
 test('a flag the lowest version lacks fails, and a global flag on the binary passes', async () => {
   const root = repo({
     'plugins/toon-client/skills/sending-with-toon-client/SKILL.md': sendingWithToonClient(

@@ -80,7 +80,18 @@ export function namedFlags(text, binary) {
     const command = commandPath(rest);
     const flags = rest
       .split(/\s+/)
-      .map((word) => word.match(/^(--[a-z][a-z0-9-]*)(?:=.*|[.,:]+)?$/)?.[1])
+.map((word) => {
+        // A flag the shell still passes as a flag when quoted (`"--made-up"`)
+        // is one: strip one pair of matching quotes (and trailing prose
+        // punctuation outside them) before matching it.
+        const bare = word.replace(/[.,:]+$/, '');
+        const unquoted =
+          bare.length >= 2 &&
+          ((bare.startsWith('"') && bare.endsWith('"')) || (bare.startsWith("'") && bare.endsWith("'")))
+            ? bare.slice(1, -1)
+            : bare;
+        return unquoted.match(/^(--[a-z][a-z0-9-]*)(?:=.*|[.,:]+)?$/)?.[1];
+      })
       .filter((flag) => flag !== undefined && flag !== '--help');
     return [...new Set(flags)].map((flag) => ({ command, flag }));
   });
