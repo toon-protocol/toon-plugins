@@ -197,8 +197,12 @@ function joinContinuations(text) {
 function ownWords(rest) {
   const words = [];
   let quote = null;
-  for (const word of rest.split(/\s+/).filter(Boolean)) {
+  for (let word of rest.split(/\s+/).filter(Boolean)) {
     if (quote === null && word.startsWith('#')) break;
+    if (quote === null && !word.startsWith("'") && !word.startsWith('"')) {
+      const redirect = word.search(/[<>]/);
+      if (redirect > 0) word = word.slice(0, redirect);
+    }
     quote = quoteAfter(word, quote);
     if (word === '--') break;
     const operator = word.search(/[|&;)]/);
