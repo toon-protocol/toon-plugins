@@ -66,6 +66,7 @@ interface CiStep {
   run?: unknown;
   uses?: unknown;
   if?: unknown;
+  shell?: unknown;
   env?: unknown;
   'working-directory'?: unknown;
 }
@@ -91,6 +92,12 @@ export function gateFromCi(ciYaml: string | null): Gate {
   (jobs[jobName]?.steps ?? []).forEach((step, index) => {
     if (typeof step.run !== 'string') return; // `uses:` — setup, not a command
     const name = typeof step.name === 'string' ? step.name : `step ${index + 1}`;
+    if (step.shell !== undefined && step.shell !== 'bash') {
+      notes.push(
+        `Skipped "${name}": it sets \`shell: ${String(step.shell)}\`, and this runner runs steps under bash, so it cannot run that step faithfully.`
+      );
+      return;
+    }
     if (step.if !== undefined) {
       notes.push(`Skipped "${name}": it has an \`if:\` condition this runner cannot evaluate.`);
       return;
