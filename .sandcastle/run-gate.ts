@@ -19,6 +19,10 @@
 // NOTHING and says so in the log. That is the honest state of a repository with no CI,
 // and it means the first CI job that lands is gated on with no further factory change.
 // A ci.yml that is not valid YAML is an error: a broken file must not read as "no gate".
+// The same holds for a ci.yml that parses to something other than a workflow mapping
+// (a bare scalar, a list, an empty file), and for `jobs`, a gate job, or `steps` with
+// the wrong shape: those fail loudly too, instead of silently disabling the gate or
+// crashing the runner on a raw TypeError.
 //
 // The file is read from the BASE branch (see `loadGate`), not the branch under test, so
 // an agent cannot edit its own gate.
@@ -70,6 +74,10 @@ interface CiStep {
   'working-directory'?: unknown;
 }
 
+/** A plain YAML mapping — not a scalar, list, or null. */
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
 /** The gate, from the text of ci.yml (`null` when there is no such file). */
 export function gateFromCi(ciYaml: string | null): Gate {
   const none = (why: string): Gate => ({
@@ -79,16 +87,36 @@ export function gateFromCi(ciYaml: string | null): Gate {
 
   if (ciYaml === null) return none('There is no .github/workflows/ci.yml on the base branch.');
 
-  const doc = parse(ciYaml) as { jobs?: Record<string, { steps?: CiStep[] }> } | null;
-  const jobs = doc?.jobs ?? {};
+  const doc = parse(ciYaml) as unknown;
+  if (!isRecord(doc)) {
+    throw new Error('ci.yml is not a valid workflow: expected a mapping at the top level.');
+  }
+  const jobs = doc.jobs === undefined ? {} : doc.jobs;
+  if (!isRecord(jobs)) {
+    throw new Error('ci.yml is not a valid workflow: `jobs` must be a mapping.');
+  }
   const jobName = GATE_JOBS.find((name) => name in jobs);
   if (!jobName) {
     return none('ci.yml has no `gate` or `checks` job.');
   }
+  const job = jobs[jobName];
+  if (!isRecord(job)) {
+    throw new Error(`ci.yml is not a valid workflow: job \`${jobName}\` must be a mapping.`);
+  }
+  const stepsRaw = job.steps === undefined ? [] : job.steps;
+  if (!Array.isArray(stepsRaw)) {
+    throw new Error(`ci.yml is not a valid workflow: \`steps\` of job \`${jobName}\` must be a list.`);
+  }
 
   const steps: GateStep[] = [];
   const notes: string[] = [];
-  (jobs[jobName]?.steps ?? []).forEach((step, index) => {
+  stepsRaw.forEach((raw, index) => {
+    if (!isRecord(raw)) {
+      throw new Error(
+        `ci.yml is not a valid workflow: step ${index + 1} of job \`${jobName}\` must be a mapping.`,
+      );
+    }
+    const step = raw as CiStep;
     if (typeof step.run !== 'string') return; // `uses:` — setup, not a command
     const name = typeof step.name === 'string' ? step.name : `step ${index + 1}`;
     if (step.if !== undefined) {
