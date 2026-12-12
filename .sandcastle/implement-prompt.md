@@ -49,6 +49,11 @@ If your context is getting full (around 150k tokens) before you are done, commit
 write the remaining steps to `.sandcastle/logs/handoff-{{ISSUE_NUMBER}}.md`, commit it with
 `git add -f`, and end your turn. A fresh session continues from your commits.
 
+Before you output COMPLETE, delete the handoff note if one is tracked on the branch:
+remove `.sandcastle/logs/handoff-{{ISSUE_NUMBER}}.md` from the branch and
+commit the removal. A handoff note is a run artifact for the next session,
+not part of the change — the finished PR must not include it.
+
 When the ticket is done and committed, output <promise>COMPLETE</promise>.
 
 If you stopped because you're blocked, output <promise>BLOCKED</promise> instead, after your

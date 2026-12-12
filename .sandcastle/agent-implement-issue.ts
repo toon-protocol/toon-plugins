@@ -301,6 +301,26 @@ async function main() {
       );
     }
 
+    // A handoff note is a run artifact, not part of the change: an earlier
+    // session force-committed it so a later session could resume, and the
+    // finishing session is told to remove it -- but if it is still tracked,
+    // drop it here so the finished PR does not ship an internal note.
+    const handoff = await sandbox.exec(
+      `git ls-files .sandcastle/logs/handoff-${issueNumber}.md`
+    );
+    if (handoff.exitCode === 0 && handoff.stdout.trim()) {
+      const removed = await sandbox.exec(
+        `git rm -q .sandcastle/logs/handoff-${issueNumber}.md && ` +
+          `git commit -q -m "Remove handoff note for #${issueNumber}"`
+      );
+      if (removed.exitCode !== 0) {
+        throw new Error(
+          `Handoff note .sandcastle/logs/handoff-${issueNumber}.md is still tracked ` +
+            `and could not be removed before the final push.\n${removed.stderr}`
+        );
+      }
+    }
+
     // 4. Push and open the PR. This is plumbing, so no agent does it.
     await pushBranch(sandbox, 'push:final');
 
