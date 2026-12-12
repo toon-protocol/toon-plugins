@@ -285,6 +285,49 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a flag after a command substitution is the outer command\'s, and the inner command is read too', () => {
+  const text = [
+    '```',
+    'toon send --amount $(cat amt) --yes',
+    'toon tip send <npub> --amount $((5 * 1000)) --yes',
+    'echo $(toon version --short)',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['tip', 'send'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['send'], flag: '--yes' },
+    { command: ['tip', 'send'], flag: '--amount' },
+    { command: ['tip', 'send'], flag: '--yes' },
+    { command: ['version'], flag: '--short' },
+  ]);
+});
+
+test('a flag after a command substitution in prose is the outer command\'s too', () => {
+  const text = 'toon send --amount $(cat amt) --yes';
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['send'], flag: '--yes' },
+  ]);
+});
+
+test('a made-up flag after a command substitution fails', async () => {
+  const root = repo({
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md': sendingWithToonCli(
+      '```\ntoon send --amount $(cat amt) --made-up\n```',
+    ),
+  });
+  const { runHelp } = binaries('toon@0.3.0 send --amount --yes');
+
+  assert.deepEqual(await checkRepo(root, runHelp), [
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md: `toon send --made-up` is not a flag of toon 0.3.0' +
+      ' (neither `toon send --help` nor `toon --help` names it)',
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
