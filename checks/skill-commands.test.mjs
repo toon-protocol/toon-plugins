@@ -179,7 +179,56 @@ test('a subcommand whose --help exits 0 but shows only its parent\'s help fails'
 
   assert.deepEqual(problems, [
     'plugins/toon-client/skills/sending-with-toon-client/SKILL.md: `toon-client channel frobnicate` is not' +
-      ' a command of toon-client 5.0.0 (`toon-client channel frobnicate --help` does not name `frobnicate`)',
+      ' a command of toon-client 5.0.0 (`toon-client channel --help` does not list `frobnicate`)',
+  ]);
+});
+
+test('a bogus subcommand that only appears elsewhere in the parent help fails', async () => {
+  const root = repo({
+    'plugins/toon-client/skills/sending-with-toon-client/SKILL.md': sendingWithToonClient(
+      'Run `toon-client channel status`, not `toon-client channel channel`, ' +
+        '`toon-client channel amount`, or `toon-client channel toon-client`.',
+    ),
+  });
+  // toon-client 5.0 answers `channel <anything> --help` with the channel help, exiting 0, and
+  // that help names `channel`, `amount`, and `toon-client` — none of them a channel subcommand.
+  const channel = { exitCode: 0, stdout: 'toon-client channel open|deposit <amount>|close|settle|status\n', stderr: '' };
+  const top = { exitCode: 0, stdout: 'Usage: toon-client <command>\n\nCommands:\n  channel\n', stderr: '' };
+  const runHelp = async (_binary, _version, path) => (path.length === 0 ? top : channel);
+
+  assert.deepEqual(await checkRepo(root, runHelp), [
+    'plugins/toon-client/skills/sending-with-toon-client/SKILL.md: `toon-client channel channel` is not' +
+      ' a command of toon-client 5.0.0 (`toon-client channel --help` does not list `channel`)',
+    'plugins/toon-client/skills/sending-with-toon-client/SKILL.md: `toon-client channel amount` is not' +
+      ' a command of toon-client 5.0.0 (`toon-client channel --help` does not list `amount`)',
+    'plugins/toon-client/skills/sending-with-toon-client/SKILL.md: `toon-client channel toon-client` is not' +
+      ' a command of toon-client 5.0.0 (`toon-client channel --help` does not list `toon-client`)',
+  ]);
+});
+
+test('a bogus subcommand that only appears in a `Commands:` description fails', async () => {
+  const root = repo({
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md': sendingWithToonCli(
+      'Run `toon event publish`, not `toon event delete` or `toon event event`.',
+    ),
+  });
+  const help = {
+    '': 'Usage: toon [OPTIONS] <COMMAND>\n\nCommands:\n  event\n',
+    event:
+      'Usage: toon event <COMMAND>\n\nCommands:\n  publish  delete a draft, then publish it\n  query\n',
+    'event publish': 'Usage: toon event publish [OPTIONS]\n',
+  };
+  const runHelp = async (_binary, _version, path) => ({
+    exitCode: 0,
+    stdout: help[path.join(' ')] ?? help[path.slice(0, -1).join(' ')],
+    stderr: '',
+  });
+
+  assert.deepEqual(await checkRepo(root, runHelp), [
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md: `toon event delete` is not' +
+      ' a command of toon 0.3.0 (`toon event --help` does not list `delete`)',
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md: `toon event event` is not' +
+      ' a command of toon 0.3.0 (`toon event --help` does not list `event`)',
   ]);
 });
 
@@ -325,7 +374,7 @@ test('a made-up word in the middle of a command path fails, not only the last on
 
   assert.deepEqual(await checkRepo(root, runHelp), [
     'plugins/toon-client/skills/sending-with-toon-client/SKILL.md: `toon-client channel frobnicate status` is not' +
-      ' a command of toon-client 5.0.0 (`toon-client channel frobnicate --help` does not name `frobnicate`)',
+      ' a command of toon-client 5.0.0 (`toon-client channel --help` does not list `frobnicate`)',
   ]);
 });
 
@@ -349,7 +398,7 @@ test('a subcommand its parent\'s own `Commands:` section lists passes, and one i
 
   assert.deepEqual(await checkRepo(root, runHelp), [
     'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md: `toon event frobnicate` is not' +
-      ' a command of toon 0.3.0 (`toon event frobnicate --help` does not name `frobnicate`)',
+      ' a command of toon 0.3.0 (`toon event --help` does not list `frobnicate`)',
   ]);
 });
 

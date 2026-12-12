@@ -369,11 +369,14 @@ export async function checkRepo(root, runHelp) {
 /**
  * The named commands that `binary` at `version` lacks, and the flags those commands lack.
  *
- * A command exists when `--help` on it exits 0 and each of its words is named by its own help
- * wherever the command before it lists subcommands. A client that answers `--help` on an
- * unknown subcommand with its parent's help, exiting 0 (toon-client 5.0 does for
- * `channel <anything>`), has not shown that subcommand. Under a command that lists none, the
- * next word is an argument (`toon add echo`), and so is every word after it.
+ * A command exists when `--help` on it exits 0 and each of its words is one its parent lists
+ * as a subcommand, wherever the parent lists any. Checking the parent's list, rather than
+ * whether the word appears anywhere in some help text, is what refuses a bogus word that only
+ * occurs in the usage line, a placeholder, or a description (`channel channel`,
+ * `channel amount`). A client that answers `--help` on an unknown subcommand with its parent's
+ * help, exiting 0 (toon-client 5.0 does for `channel <anything>`), has not shown that
+ * subcommand. Under a command that lists none, the next word is an argument (`toon add echo`),
+ * and so is every word after it.
  *
  * A flag exists when the command's help, or the binary's own help for global options, names it.
  *
@@ -408,13 +411,13 @@ async function checkCommands(binary, version, named, flags, runHelp) {
     }
     for (let i = 0; i < command.length; i++) {
       const parent = command.slice(0, i);
-      if (!listsSubcommands((await helpFor(parent)).stdout, commandLine(parent))) break;
-      const own = command.slice(0, i + 1);
-      if (namesWord((await helpFor(own)).stdout, command[i])) continue;
+      const listed = listedSubcommands((await helpFor(parent)).stdout, commandLine(parent));
+      if (!listed) break;
+      if (listed.has(command[i])) continue;
       reported.add(line);
       problems.push(
         `${path}: \`${line}\` is not a command of ${binary} ${version}` +
-          ` (\`${commandLine(own)} --help\` does not name \`${command[i]}\`)`,
+          ` (\`${commandLine(parent)} --help\` does not list \`${command[i]}\`)`,
       );
       break;
     }
@@ -432,15 +435,34 @@ async function checkCommands(binary, version, named, flags, runHelp) {
 }
 
 /**
- * Whether `help`, the help of `commandLine`, lists subcommands: a clap `Commands:` section, or
- * a usage line offering a choice of words after the command (`channel open|close|status`).
+ * The subcommands `help`, the help of `commandLine`, lists, or null when it lists none: the
+ * entries of a clap `Commands:` section (aliases after a comma included), or the choice a
+ * usage line offers after the command (`channel open|deposit <amount>|close|status`, where a
+ * placeholder after an alternative is not itself a subcommand). Words that merely occur
+ * elsewhere in the help — the command's own name, a placeholder, a description — are not in
+ * the set, so they cannot pass as subcommands.
  *
  * @param {string} help
  * @param {string} commandLine
+ * @returns {Set<string> | null}
  */
-function listsSubcommands(help, commandLine) {
-  if (/^Commands:/m.test(help)) return true;
-  return new RegExp(`${escapeRegExp(commandLine)} [a-z-]+(?: <[^>]+>)?\\|[a-z-]+`).test(help);
+function listedSubcommands(help, commandLine) {
+  const listed = new Set();
+  const section = /^Commands:\s*\n([\s\S]*?)(?=^\S[^:\n]*:\s*$|(?![\s\S]))/m.exec(help);
+  if (section) {
+    for (const line of section[1].split('\n')) {
+      const entry = /^ {2}([a-z][a-z0-9-]*(?:,\s*[a-z][a-z0-9-]*)*)(?=\s|$)/.exec(line);
+      if (entry) for (const name of entry[1].split(/,\s*/)) listed.add(name);
+    }
+  }
+  const alternation = new RegExp(
+    `${escapeRegExp(commandLine)} ([a-z-]+(?:\\s+(?:<[^>]+>|\\[[^\\]]+\\]))?` +
+      `(?:\\|[a-z-]+(?:\\s+(?:<[^>]+>|\\[[^\\]]+\\]))?)+)`,
+  ).exec(help);
+  if (alternation) {
+    for (const alternative of alternation[1].split('|')) listed.add(alternative.split(/\s+/)[0]);
+  }
+  return listed.size > 0 ? listed : null;
 }
 
 /**
