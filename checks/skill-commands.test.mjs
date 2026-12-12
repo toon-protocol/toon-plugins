@@ -302,6 +302,19 @@ test('a double-backtick span is one span, and a flag before a full stop or comma
   ]);
 });
 
+test('a command or flag glued to a redirection is still read', () => {
+  const block = ['```sh', 'toon-client send>receipt.json', '```'].join('\n');
+  assert.deepEqual(namedCommands(block, 'toon-client'), [['send']]);
+
+  const inline = 'Run `toon-client send g.r --json>out.json` here.';
+  assert.deepEqual(namedCommands(inline, 'toon-client'), [['send']]);
+  assert.deepEqual(namedFlags(inline, 'toon-client'), [{ command: ['send'], flag: '--json' }]);
+
+  const placeholder = 'Run `toon-client channel open <peer> --deposit 10` here.';
+  assert.deepEqual(namedCommands(placeholder, 'toon-client'), [['channel', 'open']]);
+  assert.deepEqual(namedFlags(placeholder, 'toon-client'), [{ command: ['channel', 'open'], flag: '--deposit' }]);
+});
+
 test('a flag on a line continued with a backslash is the command\'s', () => {
   const text = ['```sh', 'toon send <to> \\', '  --max-fee 3 \\', '  --relay r', '```'].join('\n');
 
