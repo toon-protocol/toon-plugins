@@ -292,7 +292,7 @@ function commandPath(rest) {
 
 /**
  * The lowest version a skill supports: the `>=` bound of the range under `rangeKey` in
- * its frontmatter, as `major.minor.patch`.
+ * its frontmatter, as `major.minor.patch`, preserving a prerelease suffix when present.
  *
  * @param {string} skill the text of a SKILL.md
  * @param {string} rangeKey
@@ -303,9 +303,10 @@ export function lowestVersion(skill, rangeKey) {
   const line = frontmatter.split('\n').find((l) => l.startsWith(`${rangeKey}:`));
   if (line === undefined) throw new Error(`The skill's frontmatter has no \`${rangeKey}\` key.`);
   const range = line.slice(rangeKey.length + 1).trim().replace(/^["']|["']$/g, '');
-  const bound = range.match(/>=\s*(\d+)(?:\.(\d+))?(?:\.(\d+))?/);
+  const bound = range.match(/>=\s*(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?/);
   if (bound === null) throw new Error(`The range \`${range}\` under \`${rangeKey}\` has no lower bound.`);
-  return [bound[1], bound[2] ?? '0', bound[3] ?? '0'].join('.');
+  const version = [bound[1], bound[2] ?? '0', bound[3] ?? '0'].join('.');
+  return bound[4] === undefined ? version : `${version}-${bound[4]}`;
 }
 
 /**
