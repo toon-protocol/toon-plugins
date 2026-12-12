@@ -36,7 +36,7 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { arch, platform, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -630,7 +630,13 @@ function realBinaries() {
   };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+// Compare real paths: invoked through a symlink, argv[1] names the link while
+// import.meta.url names the file, so a plain string comparison silently skips the
+// check and exits 0 instead of running it.
+if (
+  process.argv[1] !== undefined &&
+  realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
+) {
   const problems = await checkRepo(process.cwd(), realBinaries());
   for (const problem of problems) console.error(problem);
   if (problems.length > 0) {
