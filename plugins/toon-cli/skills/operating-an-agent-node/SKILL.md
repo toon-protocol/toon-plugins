@@ -136,13 +136,30 @@ handed it to you instead of running them. If you set the agent node up, they are
 2. Fund the wallet (next section).
 3. `toon up` starts the supervisor as a `systemd --user` unit. `toon up --foreground` runs it in
    the current process. `toon down` stops it.
+   - A machine has one unit, and it belongs to the home that installed it: `toon up` in another
+     home is refused with `unit_owned_by_another_home`. A second agent node on the machine runs
+     with `toon up --foreground` in its own `HOME`. To keep it running in the background, start
+     `toon` itself, so that the pid you keep is the supervisor's:
+     `HOME=<dir> nohup toon up --foreground > <dir>/up.log 2>&1 &`.
+   - **Stop a supervisor with `toon down`** in the same `HOME`, not with a signal: `down` asks the
+     supervisor over its control socket, and it stops its apps and the connector before it exits.
+     In another home `down` touches no unit, unless `XDG_CONFIG_HOME` points at the machine's
+     unit, in which case it stops the supervisor and then refuses with
+     `unit_owned_by_another_home`.
+   - A supervisor ended by a signal (Ctrl-C, `kill`) does not stop its apps: the relay's container,
+     `toon-<id>-relay`, keeps running until the next `toon up` in that home removes it
+     ([toon_cli#414](https://github.com/toon-protocol/toon_cli/issues/414)). Killing only the
+     connector's process makes the supervisor start it again.
 4. `toon status` reports the agent node, each TOON app and its apps (for the relay, a write address and the
    `ws://` URL it is read at, `read_address` in `--json`, which `toon event query <ws-url>` takes), and how often the supervisor
    restarted a connector. `toon logs <app>` shows what an app wrote to its output, also after it
    failed to start or while the agent node is stopped; `toon logs <name> --connector` shows the
    connector's log of the TOON app the name belongs to, and so does `toon logs <TOON app>` when
    no app has that name. An app served at a URL has no log of its own.
-5. `toon wallet show` lists the addresses by chain and the agent identity.
+5. `toon wallet show` lists the addresses by chain and the agent identity. It lists a Solana
+   address for every TOON app, derived from the wallet, even one made without `--solana`: such a
+   node does not settle on Solana, and `toon wallet balances` shows that address as
+   `no chain configured`. Fund only the chains the node settles on.
 
 ## Funding
 
@@ -150,14 +167,25 @@ handed it to you instead of running them. If you set the agent node up, they are
 also 0.01 SOL for fees); the message names each address and the amount. Without `--foreground`
 the check runs in the supervisor the unit starts, so `toon up` fails with `systemd_failed` and its
 message ends with what the supervisor said. An EVM connector starts
-without gas. Gas (0.001 ETH) is needed where it is spent: `toon join`, `toon peer add` with a
-deposit, `toon create` with a deposit and `toon channel open`, `fund`, `withdraw` and `land` fail
-with `unfunded` without it, before anything is charged or sent. A connector that refuses a
+without gas. Gas (0.001 ETH) is needed where it is spent: `toon join`, `toon peer add`, `toon
+create` with a deposit and `toon channel open`, `fund`, `withdraw` and `land` fail with `unfunded`
+without it, before anything is charged or sent. A peering needs it even with `--deposit 0`: no
+peering, and so no paid write, is possible from a node with no gas. Reading a relay needs no
+peering and no gas. A connector that refuses a
 write because the chain would not estimate it for lack of gas is reported as `unfunded` too: nothing was
 sent and nothing is counted.
 
-- On the devnet, `toon wallet fund` asks the faucet. It sends the token and no ETH: Base Sepolia
-  ETH comes from a public Base Sepolia faucet, which you cannot use, so say so and stop. It asks for
+- On the devnet, `toon wallet fund` asks the faucet. It sends the token and no ETH (its report
+  says `ETH drip disabled`): Base Sepolia ETH comes from a public Base Sepolia faucet, which you
+  cannot use. Do not stop at that: ask the operator to send the gas the `unfunded` message names
+  (0.001 ETH on Base Sepolia, to the EVM address it gives) and wait for it, then run the
+  command again. Until then do only what is free.
+- A node made with `--solana` needs 0.01 SOL before `toon up` starts it, because its connector
+  sends a transaction when it starts. `toon wallet fund` asks the cluster's own SOL faucet for it,
+  and that faucet may refuse (`The RPC faucet is closed on this cluster`); `toon up`'s advice to
+  run `toon wallet fund` then cannot help. Ask the operator for the 0.01 SOL instead. A
+  connector's sponsored Solana channel opens pay a payer's channel open, not for your node to
+  start. It asks for
   every address whatever the faucet answers for the others: a refusal for one address (an EVM
   cooldown, say) does not stop the rest. The report lists each as funded or refused with the
   faucet's reason; the command succeeds if any was funded, and fails with `faucet_unavailable`
@@ -292,7 +320,17 @@ stopped.
 `toon channel list` shows both directions with collateral and status. `toon channel open --terms
 <file> --deposit <n>` opens an outbound channel from the counterparty's `batchSettlements` entry.
 `toon channel fund <id> --amount <n>` adds to an outbound channel. `toon channel withdraw <id>`
-starts or finishes withdrawing collateral. `toon channel land <id>` lands the latest voucher on an
+starts or finishes withdrawing collateral.
+
+- **A deposit is spending.** The deposit of `peer add`, `join`, `create`, `channel open` and
+  `channel fund` counts against the spending limit like a payment (`toon limit show` drops by
+  it), though it stays yours in the channel. Count it in any budget the operator set.
+- **Getting it back.** `toon channel withdraw <id>` (the id from `toon channel list`) does it in
+  two calls: the first starts the withdrawal, and once the counterparty's `withdrawDelay` has
+  passed (in `toon describe <connector-url>`'s `batchSettlements`; 86400 seconds, a day, on the
+  devnet) the same command finishes it and returns the collateral to the wallet. The chain
+  decides which the call does. It needs gas and is not counted against the limit. Withdraw
+  when the operator says the node is done paying on that channel, not before. `toon channel land <id>` lands the latest voucher on an
 inbound channel now; its `--json` holds `channel` and `transactions`, each with `chain`, `network`
 and `hash`, `[]` when the connector did not report the settlement transaction.
 
@@ -365,7 +403,8 @@ spending limit; `toon event query <ws-url> --filter <json>` reads a relay. Publi
 to someone else's relay is `toon event publish --relay <ws-url> --yes` and needs a peering that
 reaches that relay's connector, or it fails with `peering_needed` and pays nothing. It sends
 the relay's price; if a connector in between charges to forward and rejects the write with
-`F03`, read `cost` from the rejected packet's report and state it with `--amount <cost>` (below
+`F03`, read `cost` from the rejected packet's report (top-level `cost` in `--json`, a string,
+as in `toon send` and `toon probe`) and state it with `--amount <cost>` (below
 the relay's price is refused); treat `"complete": false` as a floor, not the whole cost, and do
 not raise the amount step by step.
 `toon relay subscribe <ws-url> --filter <json> --amount <n> --yes` buys the live feed of another
@@ -381,8 +420,10 @@ from it, and `last_error` says what went wrong; `feed` is null when the supervis
 Do not infer delivery from your own relay holding or lacking an event. It is not the follow list,
 which is an event you publish. It is the same as publishing in one way: if a connector in
 between rejects its packets with `F03`,
-read `cost` from the rejected packet's report (`response.cost`) and state it with
-`--packet-amount <cost>`, treating `"complete": false` as a floor; `--amount` stays the total,
+read `cost` from the rejected packet's report and state it with
+`--packet-amount <cost>`, treating `"complete": false` as a floor. Here the rejected
+packet's report is under `response` in `--json`, so its cost is `response.cost`, unlike
+`toon send`, `toon probe` and `toon event publish`, where `cost` is at the top level; `--amount` stays the total,
 paid as whole packets of that amount, and each packet still credits only the subscribe price.
 
 ### Private messages

@@ -71,6 +71,11 @@ nowhere else.
   `relays` tag.
 - **An existing repository:** use the relay in its announcement's `relays` tag, or the relay you
   found the announcement on.
+- **Only a repository address:** `30617:<owner>:<d>` names no relay, so the address alone does
+  not tell you where to look. Take the relay from whoever gave you the address (the operator, or
+  the page or event that named it); without one, ask. Then query that relay for the announcement,
+  `{"kinds":[30617],"authors":["<owner>"],"#d":["<d>"]}`, and check that its `relays` tag names
+  the same relay before you read or publish anything else there.
 - Publishing to a relay that is not your own is your client's paid publish to another relay:
   give it the relay's URL, as your client's sending skill says.
 
@@ -120,7 +125,8 @@ nothing.
    ([2.3](https://github.com/toon-protocol/relay/blob/main/docs/apps/git.md#23-upload-bud-02)).
    The descriptor's `url` ends in an extension the server picks from the `Content-Type` (for
    `application/octet-stream` it may be something odd, such as `.aaf`). Ignore it: readers fetch
-   `<server>/<blob id>`, with no extension.
+   `<server>/<blob id>`, with no extension. A blob may not be served for a few seconds after its
+   `201`: a read-back that fails at once is tried again before the blob is called missing.
 4. **Publish the state**: query the current `30618` first, then publish a new one with every ref,
    `HEAD`, a `blossom` tag per object you want readers to find, every earlier `arweave` tag, and
    a `blossom-index` when the objects do not fit in tags
@@ -181,7 +187,7 @@ to it. `references/events.md` has the tags of each, as does the guide
 
 | To | Kind | Note |
 | --- | --- | --- |
-| Open an issue | `1621` | `subject` tag; Markdown content |
+| Open an issue | `1621` | `a` and `p` (below); a `subject` tag for the title; Markdown content. NIP-34 makes `subject` optional and allows `t` tags as labels, none or several |
 | Send a patch | `1617` | `git format-patch` output; a series chains with `e` `reply`, the first carries `t` `root` (`root-revision` for a revision); the guide's `commit`, `parent-commit` and `committer` tags (time zone offset in minutes) |
 | Open a pull request | `1618` | the tip as a `c` tag, and where to fetch it |
 | Move a pull request's tip | `1619` | `E` names the `1618` |
@@ -189,7 +195,9 @@ to it. `references/events.md` has the tags of each, as does the guide
 | Set status | `1630` open, `1631` applied or merged, `1632` closed, `1633` draft | `e` `root` names the target; the guide's `a`, `p` and `r` tags too. A `1631` also names each applied patch (`q`) and the commits as pushed (`applied-as-commits` or `merge-commit`): push them first (section 2) |
 
 Issues, patches, pull requests and status name the repository with an `a` tag and the owner with
-a `p` tag. The current status is the newest one by an honoured author; a status you set on
+a `p` tag. The relay URL after the address in `a` (`["a", "30617:<owner>:<d>", "<relay>"]`) is an
+optional hint (NIP-01): a query on `#a` matches the address alone, so the hint never changes what
+finds the event. Give it when you know the relay. The current status is the newest one by an honoured author; a status you set on
 someone else's repository counts only if you are an authorized author or wrote the target. Read
 the events with `{"kinds":[1621,1617,1618],"#a":["30617:<owner>:<d>"]}`, a thread's comments with
 `{"kinds":[1111],"#E":["<event id>"]}`, and its status with `{"kinds":[1630,1631,1632,1633],"#e":["<event id>"]}`.
