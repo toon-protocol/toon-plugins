@@ -232,6 +232,26 @@ test('a flag after a pipe, `&&`, `;`, `)` or a bare `--` is not the command\'s',
   assert.deepEqual(namedCommands(text, 'toon'), [['event', 'query'], ['x'], ['w']]);
 });
 
+test('a flag after a file-descriptor redirection is still the command\'s', () => {
+  const text = [
+      '```',
+      'toon send x 2>&1 --bogus',
+      'toon send x >&2 --also-bogus',
+      'toon-client send x &>log --third',
+      'toon send x <&0 --fourth',
+      'toon send x & toon z --backgrounded',
+      '```',
+     ].join('\n');
+
+     assert.deepEqual(namedFlags(text, 'toon'), [
+      { command: ['send'], flag: '--bogus' },
+      { command: ['send'], flag: '--also-bogus' },
+      { command: ['send'], flag: '--fourth' },
+      { command: ['z'], flag: '--backgrounded' },
+     ]);
+      assert.deepEqual(namedFlags(text, 'toon-client'), [{ command: ['send'], flag: '--third' }]);
+});
+
 test('a shell comment names no command or flag, but a quoted `#` is not one', () => {
   const text = [
     'Send it with `toon send g.toon.relay # use --bogus for X`.',
