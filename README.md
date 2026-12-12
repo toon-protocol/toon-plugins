@@ -121,10 +121,6 @@ plus the skills of your client's plugin.
 npx skills add toon-protocol/toon-plugins
 ```
 
-The marketplace also lists `toon-spinner`, the TOON brand spinner for Claude Code, from
-[toon-protocol/toon-spinner](https://github.com/toon-protocol/toon-spinner):
-`/plugin install toon-spinner@toon`.
-
 ## Skills
 
 | Skill | Plugin | What it teaches |
@@ -159,7 +155,7 @@ The skills moved here from `toon_cli`
 ## Reference
 
 - [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json): the marketplace and
-  its four plugins.
+  its three plugins.
 - [`checks/skill-commands.mjs`](checks/skill-commands.mjs): the check that every command, and
   every long flag, a skill names exists in its client's lowest supported version.
 - [`CLAUDE.md`](CLAUDE.md): how the AFK factory turns a `ready-for-agent` issue into a pull
