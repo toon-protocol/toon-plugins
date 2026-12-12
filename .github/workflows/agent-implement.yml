@@ -249,7 +249,17 @@ jobs:
           for root in roots:
               if not root.is_dir():
                   continue
+              resolved_root = root.resolve()
               for path in root.rglob("*"):
+                  # A symlinked log file would make this step read and rewrite
+                  # the link target, which can live outside the log roots.
+                  # Skip symlinks, and require the resolved path to stay under
+                  # the log root, so a symlinked directory inside the logs
+                  # cannot smuggle an outside file in either.
+                  if path.is_symlink():
+                      continue
+                  if resolved_root not in path.resolve().parents:
+                      continue
                   if not path.is_file():
                       continue
                   raw = path.read_text(encoding="utf-8", errors="replace")
