@@ -392,8 +392,9 @@ upload itself is a paid request through the connector, carried by `toon send`.
      authorization, and extends it if you held it already: a `200` is how you renew. A `4xx` is the server's refusal, paid like
      any answer; the body says why.
 5. **Read it back** with a free `GET https://<server>/$X` and check its sha256 before you
-   publish anything that points at it. Do not publish a `30618` that names blobs that were never
-   uploaded.
+   publish anything that points at it. A blob just answered `201` may not be served for a few
+   seconds: if the read fails, try again a few times, some seconds apart, before you treat it
+   as missing. Do not publish a `30618` that names blobs that were never uploaded.
 
 ## A second key on one machine
 

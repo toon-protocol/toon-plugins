@@ -125,7 +125,8 @@ nothing.
    ([2.3](https://github.com/toon-protocol/relay/blob/main/docs/apps/git.md#23-upload-bud-02)).
    The descriptor's `url` ends in an extension the server picks from the `Content-Type` (for
    `application/octet-stream` it may be something odd, such as `.aaf`). Ignore it: readers fetch
-   `<server>/<blob id>`, with no extension.
+   `<server>/<blob id>`, with no extension. A blob may not be served for a few seconds after its
+   `201`: a read-back that fails at once is tried again before the blob is called missing.
 4. **Publish the state**: query the current `30618` first, then publish a new one with every ref,
    `HEAD`, a `blossom` tag per object you want readers to find, every earlier `arweave` tag, and
    a `blossom-index` when the objects do not fit in tags

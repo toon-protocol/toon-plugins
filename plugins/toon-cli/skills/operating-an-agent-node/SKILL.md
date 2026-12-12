@@ -320,7 +320,17 @@ stopped.
 `toon channel list` shows both directions with collateral and status. `toon channel open --terms
 <file> --deposit <n>` opens an outbound channel from the counterparty's `batchSettlements` entry.
 `toon channel fund <id> --amount <n>` adds to an outbound channel. `toon channel withdraw <id>`
-starts or finishes withdrawing collateral. `toon channel land <id>` lands the latest voucher on an
+starts or finishes withdrawing collateral.
+
+- **A deposit is spending.** The deposit of `peer add`, `join`, `create`, `channel open` and
+  `channel fund` counts against the spending limit like a payment (`toon limit show` drops by
+  it), though it stays yours in the channel. Count it in any budget the operator set.
+- **Getting it back.** `toon channel withdraw <id>` (the id from `toon channel list`) does it in
+  two calls: the first starts the withdrawal, and once the counterparty's `withdrawDelay` has
+  passed (in `toon describe <connector-url>`'s `batchSettlements`; 86400 seconds, a day, on the
+  devnet) the same command finishes it and returns the collateral to the wallet. The chain
+  decides which the call does. It needs gas and is not counted against the limit. Withdraw
+  when the operator says the node is done paying on that channel, not before. `toon channel land <id>` lands the latest voucher on an
 inbound channel now; its `--json` holds `channel` and `transactions`, each with `chain`, `network`
 and `hash`, `[]` when the connector did not report the settlement transaction.
 
