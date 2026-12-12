@@ -242,13 +242,22 @@ An issue is resolved when the change is in the repository, not when it is approv
    (`references/recipes.md`, "Fetch a pull request into your clone, and merge it"), then push as
    section 2 says.
 2. Publish a `1631` on the pull request: `e` `root` names the `1618`, with `merge-commit` and an
-   `r` tag for the merge commit. Publish it only after the push.
+   `r` tag for the merge commit, `a`, and the repository's `euc` as `r`. Its `p` tags are the
+   ones NIP-34 lists for a status: the repository's owner and the root event's author, which here
+   is the pull request's author, one per distinct key. NIP-34's third `p`, a revision's author,
+   and the `q` and `e` `reply` tags of the guide's example belong to applied patches: a pull
+   request has none of them. Publish it only after the push.
 3. Publish a `1631` on the issue: `e` `root` names the `1621`, with `a`, `p` and the
    repository's `euc` as `r`, and the pull request's id in the content.
    NIP-34 lists a status's `p` tags as the repository's owner, the root event's author (here, the
    issue's) and a revision's author. It says nothing about naming a pull request, or its author,
    on an issue's status: that is an open question, so do not settle it. Give the `p` tags NIP-34
    lists, one per distinct key, and name the pull request and its author in the content.
+   Nor does NIP-34 say whether an issue's `1631` names the merge commit: it lists `merge-commit`
+   for a merged patch or pull request. That is open too. Add `merge-commit` and an `r` tag for
+   the merge commit, the same two tags as step 2: both are optional, a reader that does not know
+   them ignores them, and they let anyone find the commit that resolved the issue from the issue
+   alone. Name the merge commit in the content as well.
 
 Closing an issue without the change is a `1632`.
 
