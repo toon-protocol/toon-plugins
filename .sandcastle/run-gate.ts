@@ -95,7 +95,11 @@ export function gateFromCi(ciYaml: string | null): Gate {
       notes.push(`Skipped "${name}": it has an \`if:\` condition this runner cannot evaluate.`);
       return;
     }
-    if (JSON.stringify(step).includes('${{')) {
+    // Only the parts this runner would execute or apply count: an expression in
+    // the step's name alone (a matrix label, say) does not stop its plain
+    // `run:` from being run faithfully.
+    const { name: _label, ...applied } = step;
+    if (JSON.stringify(applied).includes('${{')) {
       notes.push(`Skipped "${name}": it uses a \${{ }} expression this runner cannot evaluate.`);
       return;
     }

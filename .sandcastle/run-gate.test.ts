@@ -166,3 +166,14 @@ test('a step containing single quotes survives the quoting', async () => {
   assert.equal(result.failure!.exitCode, 3);
   assert.equal(result.failure!.output.trim(), "one quoted it's it's");
 });
+
+test('a GitHub expression in the step name alone does not skip a plain run', () => {
+  const { steps, notes } = gateFromCi(
+    'jobs:\n  gate:\n    steps:\n      - name: Test (${{ matrix.os }})\n        run: make check\n'
+  );
+  assert.deepEqual(
+    steps.map((s) => s.command),
+    ['make check']
+  );
+  assert.deepEqual(notes, []);
+});
