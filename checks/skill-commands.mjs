@@ -129,7 +129,10 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `if`, `elif`, `while`, `until`, `do`, `then`,
+ * `else`, `!` or `time`, or a leading `NAME=value` environment assignment — repeated, so
+ * `if FOO=bar toon ...` and `while ! toon ...` still name the `toon` command. An assignment
+ * value may be double- or single-quoted (so it may hold spaces) or unquoted.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +140,14 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      command
+        .trimStart()
+        .replace(
+          /^(?:(?:if|elif|while|until|do|then|else|time|!)\s+|[A-Za-z_][A-Za-z0-9_]*=(?:"(?:\\.|[^"\\])*"|'[^']*'|(?:\\.|[^\s])*)\s+)+/,
+          '',
+        ),
+    );
 }
 
 /**
