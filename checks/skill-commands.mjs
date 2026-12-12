@@ -574,6 +574,48 @@ export function clientEnv(home, hostEnv = process.env) {
   return { PATH: hostEnv.PATH ?? '', HOME: home };
 }
 
+/**
+ * Run `<command> <path...> --help` with the client's bare environment, bounded in
+ * time and output: the client is downloaded code, so a `--help` that hangs or spews
+ * must fail this check naming the command, not block the gate until an outer job
+ * timeout or throw ENOBUFS. A timeout or an over-long output is a failed run
+ * (exit 1, the reason on stderr), which `checkCommands` reports as a problem for
+ * that command; any other spawn error still throws.
+ *
+ * @param {string} command the installed client's executable
+ * @param {string[]} path the command path whose help is wanted
+ * @param {string} home an empty directory, as `clientEnv` takes
+ * @param {{ timeoutMs?: number, maxBuffer?: number }} [limits]
+ * @returns {{ exitCode: number, stdout: string, stderr: string }}
+ */
+export function runHelpProcess(command, path, home, { timeoutMs = 30_000, maxBuffer = 1024 * 1024 } = {}) {
+  const run = spawnSync(command, [...path, '--help'], {
+    encoding: 'utf8',
+    env: clientEnv(home),
+    timeout: timeoutMs,
+    maxBuffer,
+    // SIGKILL, so a client that ignores SIGTERM is still bounded by the timeout.
+    killSignal: 'SIGKILL',
+  });
+  if (run.error) {
+    const line = [command, ...path, '--help'].join(' ');
+    if (run.error.code === 'ETIMEDOUT')
+      return {
+        exitCode: 1,
+        stdout: run.stdout ?? '',
+        stderr: `\`${line}\` did not finish within ${timeoutMs}ms and was killed`,
+      };
+    if (run.error.code === 'ENOBUFS')
+      return {
+        exitCode: 1,
+        stdout: run.stdout ?? '',
+        stderr: `\`${line}\` printed more than ${maxBuffer} bytes and was killed`,
+      };
+    throw run.error;
+  }
+  return { exitCode: run.status ?? 1, stdout: run.stdout, stderr: run.stderr };
+}
+
 /** Installs each client version once, into a temporary directory, and runs it there. */
 function realBinaries() {
   const pins = JSON.parse(readFileSync(join(CHECKS, 'client-pins.json'), 'utf8'));
@@ -621,9 +663,7 @@ function realBinaries() {
     // A fresh, empty HOME for every run, removed afterwards, so nothing one run writes reaches the next.
     const home = mkdtempSync(join(tmpdir(), 'skill-commands-home-'));
     try {
-      const run = spawnSync(command, [...path, '--help'], { encoding: 'utf8', env: clientEnv(home) });
-      if (run.error) throw run.error;
-      return { exitCode: run.status ?? 1, stdout: run.stdout, stderr: run.stderr };
+      return runHelpProcess(command, path, home);
     } finally {
       rmSync(home, { recursive: true, force: true });
     }

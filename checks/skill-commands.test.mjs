@@ -17,6 +17,7 @@ import {
   outsideCodeBlocks,
   pinnedSha256,
   releasePlatform,
+  runHelpProcess,
 } from './skill-commands.mjs';
 
 /** A repository holding `files` (path → text), as a directory. */
@@ -458,4 +459,28 @@ test('picks the release asset for the host platform', () => {
 test('fails with a clear message on a platform toon publishes no asset for', () => {
   assert.throws(() => releasePlatform('darwin', 'x64'), /no release asset for macOS on x86_64/);
   assert.throws(() => releasePlatform('win32', 'x64'), /no release asset for win32/);
+});
+
+test('a --help that hangs or spews is a named failure, not a hang or a throw', () => {
+  const home = mkdtempSync(join(tmpdir(), 'skill-commands-home-'));
+  // `process.execPath -e <script> --` stands in for a downloaded client: the `--`
+  // keeps the appended `--help` an argument instead of Node's own flag.
+  const fake = (script) => [process.execPath, ['-e', script, '--'], home];
+
+  const hang = runHelpProcess(...fake('setTimeout(() => {}, 10000)'), { timeoutMs: 200 });
+  assert.equal(hang.exitCode, 1);
+  assert.match(hang.stderr, /did not finish within 200ms and was killed/);
+
+  const spew = runHelpProcess(...fake("process.stdout.write('x'.repeat(100000))"), {
+    maxBuffer: 1024,
+  });
+  assert.equal(spew.exitCode, 1);
+  assert.match(spew.stderr, /printed more than 1024 bytes and was killed/);
+
+  const ok = runHelpProcess(...fake("console.log('Usage: fake')"));
+  assert.deepEqual(ok, { exitCode: 0, stdout: 'Usage: fake\n', stderr: '' });
+
+  const fail = runHelpProcess(...fake("console.error('nope'); process.exit(2)"));
+  assert.equal(fail.exitCode, 2);
+  assert.match(fail.stderr, /nope/);
 });
