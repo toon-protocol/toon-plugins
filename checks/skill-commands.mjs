@@ -129,15 +129,59 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. An operator
+ * counts only outside quotes and outside a `<...>` placeholder, where `|` means "or" (as in
+ * `<npub|hex>`) and a backslash quotes the next character, so a flag after one is still the
+ * command's. A `<` opens a placeholder only when a `>` closes it in the same token; a shell
+ * input redirection (`< file`, `<<EOF`, `<<< str`) is not one, so the operators after it
+ * still split.
  *
  * @param {string} line
  * @returns {string[]}
  */
+/**
+ * Whether the `<` at `i` opens a `<...>` placeholder: a `>` closes it later in the same
+ * token. A shell input redirection has none — `< file` is followed by whitespace, `<<EOF`
+ * and `<<< str` by another `<`, and `< in.txt` never closes — so it is not a placeholder
+ * and must not hide the shell operators after it. A backslash quotes the next character.
+ *
+ * @param {string} text
+ * @param {number} i
+ */
+function opensPlaceholder(text, i) {
+  for (let j = i + 1; j < text.length; j += 1) {
+    const next = text[j];
+    if (next === '>') return true;
+    if (next === '<' || /\s/.test(next)) return false;
+    if (next === '\\') j += 1;
+  }
+  return false;
+}
+
 function shellCommands(line) {
-  return line
-    .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+  const parts = [];
+  let start = 0;
+  let quote = null;
+  let depth = 0;
+  for (let i = 0; i < line.length; i += 1) {
+    const char = line[i];
+    if (quote !== "'" && char === '\\') { i += 1; continue; }
+    if (quote === null && (char === "'" || char === '"')) { quote = char; continue; }
+    if (char === quote) { quote = null; continue; }
+    if (quote !== null) continue;
+    if (char === '<' && opensPlaceholder(line, i)) { depth += 1; continue; }
+    if (char === '>') { depth = Math.max(0, depth - 1); continue; }
+    if (depth > 0) continue;
+    const two = line.slice(i, i + 2);
+    const end =
+      two === '||' || two === '&&' || two === '$(' ? i + 2 : /[|&;()]/.test(char) ? i + 1 : -1;
+    if (end === -1) continue;
+    parts.push(line.slice(start, i));
+    i = end - 1;
+    start = end;
+  }
+  parts.push(line.slice(start));
+  return parts.map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
 }
 
 /**
@@ -190,43 +234,56 @@ function joinContinuations(text) {
  * The words of `rest` that are the command's own: those before a pipe, `&`, `;`, `)`, a
  * bare `--` or a shell comment. After `--` a word is an argument even when it looks like a
  * flag, and from a word that starts with an unquoted `#` to the end of the line the shell
- * reads a comment, so `toon send x # use --bogus` names no flag.
+ * reads a comment, so `toon send x # use --bogus` names no flag. An operator counts only
+ * outside quotes and outside a `<...>` placeholder, as in `shellCommands`.
  *
  * @param {string} rest
  */
 function ownWords(rest) {
   const words = [];
   let quote = null;
+  let depth = 0;
   for (const word of rest.split(/\s+/).filter(Boolean)) {
     if (quote === null && word.startsWith('#')) break;
-    quote = quoteAfter(word, quote);
+    const scanned = scanWord(word, quote, depth);
+    quote = scanned.quote;
+    depth = scanned.depth;
     if (word === '--') break;
-    const operator = word.search(/[|&;)]/);
-    if (operator === -1) {
+    if (scanned.operator === -1) {
       words.push(word);
       continue;
     }
-    if (operator > 0) words.push(word.slice(0, operator));
+    if (scanned.operator > 0) words.push(word.slice(0, scanned.operator));
     break;
   }
   return words.join(' ');
 }
 
 /**
- * The quote still open after `word`, given the one open before it: `'` or `"`, or null.
+ * The first shell operator in `word` that is really one, with the quote open after the word
+ * and the `<...>` depth after it: an operator counts only outside quotes and outside a
+ * `<...>` placeholder, where `|` means "or" (as in `<npub|hex>`). A backslash quotes the next
+ * character. A `<` opens a placeholder only when a `>` closes it in the same word, as in
+ * `shellCommands`.
  *
  * @param {string} word
  * @param {string | null} open
+ * @param {number} depth
  */
-function quoteAfter(word, open) {
+function scanWord(word, open, depth) {
   let quote = open;
+  let level = depth;
   for (let i = 0; i < word.length; i += 1) {
     const char = word[i];
-    if (quote !== "'" && char === '\\') i += 1;
-    else if (quote === null && (char === "'" || char === '"')) quote = char;
-    else if (char === quote) quote = null;
+    if (quote !== "'" && char === '\\') { i += 1; continue; }
+    if (quote === null && (char === "'" || char === '"')) { quote = char; continue; }
+    if (char === quote) { quote = null; continue; }
+    if (quote !== null) continue;
+    if (char === '<' && opensPlaceholder(word, i)) { level += 1; continue; }
+    if (char === '>') { level = Math.max(0, level - 1); continue; }
+    if (level === 0 && /[|&;)]/.test(char)) return { operator: i, quote, depth: level };
   }
-  return quote;
+  return { operator: -1, quote, depth: level };
 }
 
 /**
