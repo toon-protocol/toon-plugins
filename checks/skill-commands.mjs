@@ -55,7 +55,7 @@ export const CLIENTS = {
 
 /**
  * Every command a skill file names, as its command path: an inline code span that
- * starts with `<binary> `, and a line of a code block that does. The path is the
+ * starts with the binary followed by whitespace, and a line of a code block that does. The path is the
  * leading plain words; a value (`<placeholder>`, `g.toon.relay`) or a flag ends it.
  *
  * @param {string} text
@@ -87,7 +87,7 @@ export function namedFlags(text, binary) {
 }
 
 /**
- * The text after `<binary> ` of every command the skill names: an inline code span, or a line
+ * The text after the binary and the whitespace following it, for every command named: an inline code span, or a line
  * of a code block, that starts with it, and every later command in that span or code-block
  * line that does, after a pipe, `&&`, `||`, `;`, `&`, `(`, `$(` or `)`. Each runs up to the next
  * shell operator: what follows a pipe or `&&` belongs to the next program, which is read on
@@ -101,12 +101,16 @@ export function namedFlags(text, binary) {
  * @returns {string[]}
  */
 function namedInvocations(text, binary) {
-  const prefix = `${binary} `;
+  // Any whitespace separates the binary from its command, as the shell reads it: a tab
+  // (`toon\tchannel status`) names a command just as a space does. Requiring whitespace
+  // also keeps `toon-client` from matching `toon`.
+  const prefix = new RegExp(`^${binary.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+`);
   const inCode = [...inlineSpans(outsideCodeBlocks(text)), ...joinContinuations(insideCodeBlocks(text))];
   const prose = joinContinuations(outsideCodeBlocks(text)).map((line) => line.trimStart());
-  return [...inCode.map(withoutComment).flatMap(shellCommands), ...prose]
-    .filter((command) => command.startsWith(prefix))
-    .map((command) => ownWords(command.slice(prefix.length)));
+  return [...inCode.map(withoutComment).flatMap(shellCommands), ...prose].flatMap((command) => {
+    const match = command.match(prefix);
+    return match === null ? [] : [ownWords(command.slice(match[0].length))];
+  });
 }
 
 /**

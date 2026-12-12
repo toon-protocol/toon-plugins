@@ -74,6 +74,31 @@ test('collects inline code spans and code-block lines that start with the binary
   assert.deepEqual(namedCommands(text, 'toon-client'), [['send']]);
 });
 
+test('a tab after the binary still names a command, inline, in a code block and after &&', () => {
+  const text = [
+    'Run `toon\tchannel status --bogus-flag` first.',
+    '',
+    '```',
+    'toon\tevent publish --kind 1',
+    'echo ok && toon\tchannel open <peer>',
+    'toon-client\tsend --amount 5',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [
+    ['channel', 'status'],
+    ['event', 'publish'],
+    ['channel', 'open'],
+  ]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['channel', 'status'], flag: '--bogus-flag' },
+    { command: ['event', 'publish'], flag: '--kind' },
+  ]);
+  // The whitespace requirement keeps the other binary from matching `toon`.
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [{ command: ['send'], flag: '--amount' }]);
+});
+
 test('reads the lowest version of a range from a skill\'s frontmatter', () => {
   assert.equal(lowestVersion(skill('toon_cli', '>=0.3, <0.4'), 'toon_cli'), '0.3.0');
   assert.equal(lowestVersion(skill('toon-client', '>=5.0.2, <6'), 'toon-client'), '5.0.2');
