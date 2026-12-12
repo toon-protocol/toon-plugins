@@ -232,6 +232,31 @@ test('a flag after a pipe, `&&`, `;`, `)` or a bare `--` is not the command\'s',
   assert.deepEqual(namedCommands(text, 'toon'), [['event', 'query'], ['x'], ['w']]);
 });
 
+test('a flag after a process substitution is the command\'s, and the command inside it is read too', () => {
+  const text = [
+    '```',
+    'toon send --file <(cat payload) --yes',
+    'toon send --file <(toon event query --kind 1) --relay r',
+    'toon send >(tee log) --force',
+    'diff <(toon version --short) <(cat x)',
+    '```',
+    '',
+    'toon send --file <(cat payload) --memo x',
+  ].join('\n');
+
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--file' },
+    { command: ['send'], flag: '--yes' },
+    { command: ['send'], flag: '--file' },
+    { command: ['send'], flag: '--relay' },
+    { command: ['event', 'query'], flag: '--kind' },
+    { command: ['send'], flag: '--force' },
+    { command: ['version'], flag: '--short' },
+    { command: ['send'], flag: '--file' },
+    { command: ['send'], flag: '--memo' },
+  ]);
+});
+
 test('a shell comment names no command or flag, but a quoted `#` is not one', () => {
   const text = [
     'Send it with `toon send g.toon.relay # use --bogus for X`.',
