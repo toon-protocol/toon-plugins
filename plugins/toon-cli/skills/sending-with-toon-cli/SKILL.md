@@ -92,7 +92,13 @@ event from `toon event sign`, an event another of your keys signed, or one a ser
 
 1. **Find the route and its price.** `toon describe <connector-url>` lists the routes. The relay's
    write is the route named after the relay (on the devnet, `g.toon.relay` at
-   `https://toonprotocol.dev/ilp`, price 1). Use that route's price as `--amount`.
+   `https://toonprotocol.dev/ilp`, price 1). Use that route's price as `--amount`. In
+   `toon describe --json` the routes are `description.routes`, each with its address in `prefix`,
+   its price in `price` and, when it charges by size, `pricePerKib`:
+
+   ```
+   toon describe https://toonprotocol.dev/ilp --json | jq -r '.description.routes[] | select(.prefix=="g.toon.relay") | .price'
+   ```
 2. **Write the body** to a file:
 
    ```
@@ -107,6 +113,8 @@ event from `toon event sign`, an event another of your keys signed, or one a ser
    ```
 
 - It needs a peering that reaches the connector, as `toon event publish --relay` does.
+- `toon send` and `toon probe` pay from your connector's channel and do not open the keystore, so
+  they need no passphrase. `toon event sign`, which makes the body, does.
 - `toon describe` may show a route's `requiredTransport` (`btp` on the devnet's `g.toon.relay`).
   That is the carriage a client must use to reach the route directly. `toon send` sends from your
   own connector over its peering, so you do not choose a carriage: the sends above worked with
@@ -131,6 +139,51 @@ jq -r .id event.json
 The two lines print the same id when the event is unchanged. `jq -c` writes line breaks, quotes
 and backslashes inside strings as escapes, as NIP-01 does, so `tr` removes only the newline `jq`
 adds at the end.
+
+## Your key as an npub
+
+`toon wallet show` prints keys in hex. A `nostr://` URL names a key as an npub (NIP-19, bech32
+with the prefix `npub`), and a filter's `authors` takes hex. No `toon` 0.6 command converts
+between them (`toon tip send` takes an npub, but prints no conversion), so use this script. Save it
+as `npub.py`; it prints the npub of a hex key, and the hex key of an npub:
+
+```python
+import sys
+C = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+def polymod(v):
+    g = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3]; c = 1
+    for x in v:
+        b = c >> 25; c = (c & 0x1ffffff) << 5 ^ x
+        for i in range(5): c ^= g[i] if (b >> i) & 1 else 0
+    return c
+def hrpx(h): return [ord(x) >> 5 for x in h] + [0] + [ord(x) & 31 for x in h]
+def bits(d, f, t):
+    a = b = 0; out = []
+    for x in d:
+        a = a << f | x; b += f
+        while b >= t: b -= t; out.append(a >> b & (1 << t) - 1)
+    if f == 8 and b: out.append(a << (t - b) & (1 << t) - 1)
+    return out
+def encode(h):
+    d = bits(bytes.fromhex(h), 8, 5)
+    m = polymod(hrpx("npub") + d + [0] * 6) ^ 1
+    return "npub1" + "".join(C[x] for x in d + [m >> 5 * (5 - i) & 31 for i in range(6)])
+def decode(n):
+    hrp, _, s = n.lower().rpartition("1"); d = [C.index(x) for x in s]
+    assert hrp == "npub" and polymod(hrpx(hrp) + d) == 1, "not a valid npub"
+    return bytes(bits(d[:-6], 5, 8)[:32]).hex()
+a = sys.argv[1]
+print(decode(a) if a.startswith("npub1") else encode(a))
+```
+
+```
+python3 npub.py <64-hex key>       # npub1…
+python3 npub.py npub1…             # the key in hex
+```
+
+It refuses an npub whose checksum is wrong. Check it once on NIP-19's own example: the key
+`7e7e9c42a91bfef19fa929e5fda1b72e0ebc1a4c1141673e2794234d86addf4e` is
+`npub10elfcs4fr0l0r8af98jlmgdh9c8tcxjvz9qkw038js35mp4dma8qzvjptg`.
 
 ## When a write is rejected
 
@@ -161,6 +214,14 @@ toon event query <ws-url> --filter '{"kinds":[1],"authors":["<key>"],"limit":20}
 - With `--following`, `authors` is the keys in your follow list (the newest kind 3 you signed, on
   your own relay, which must be running), and `--filter` is optional. A `--filter` that has
   `authors` is `usage`, and no follow list, or an empty one, is `no_follow_list`.
+- **What it prints.** Without `--json`, each matching event on a line of its own, as compact
+  JSON, or `No stored event matches.` when there is none; it exits 0 either way. With `--json`,
+  one document, `{"events":[…],"filter":…,"relay":…}`, where an empty answer is `"events":[]`.
+  For a file of one event a line, take the plain output, or `jq -c '.events[]'` of the JSON.
+- **Passing an event on.** When a data skill says to pass an event on exactly as its author
+  signed it, copy it out with `jq -c '.events[0]'` (or take its plain line), then check its id
+  ("Checking an event's id", above). The id covers the signed fields, not the order of the keys
+  or the spacing, so a copy whose id checks is the same event.
 - `toon event query` does not authenticate (NIP-42). Your own relay answers a filter for kind
   `1059` with `auth-required:`: read private messages with `toon message list`. A private
   NIP-29 group cannot be read with it either; report the group as unavailable.

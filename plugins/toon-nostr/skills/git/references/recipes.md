@@ -6,8 +6,9 @@ sending skill's.
 
 ## Read: the announcement and the state
 
-Query with your client's sending skill and save what comes back, one event a line: the owner's
-announcements in `announcements.jsonl`, then the states in `states.jsonl`. This picks the newest
+Query with your client's sending skill and save what comes back, one event a line (its
+"Querying" says how to get that shape): the owner's announcements in `announcements.jsonl`, then
+the states in `states.jsonl`. This picks the newest
 of each, taking the lowest id on a tie (a plain `sort_by(.created_at) | last` takes the highest),
 and reads the authorized authors, the server, the default branch and its tip:
 

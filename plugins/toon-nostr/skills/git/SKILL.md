@@ -55,6 +55,10 @@ push costs one upload per new object, each at the upload route's price plus its 
 for the whole request (the authorization header included), and one state event at the relay's
 write price. A large push is many payments: work the total out before the first upload.
 
+Merging a pull request costs mostly uploads, not writes: you upload again every object it
+brought in, including the ones its author already uploaded ("Take over the objects you merge",
+section 4). Each is a full upload at the route's price, though the server held it already.
+
 ## Which relay
 
 A repository lives on one relay, and every event about it goes there: the announcement, each
@@ -82,7 +86,10 @@ The other tags are optional. Add each only when it is true:
 - `description`: one line about the repository.
 - `maintainers`: other keys you trust to push and set status. The owner is always an authorized
   author: do not list your own key. Leave the tag out when there are none.
-- `blossoms`: the Blossom servers that hold the objects. Add it once you push.
+- `blossoms`: the Blossom servers that hold the objects. When you know the server you will push
+  to, put it in the first announcement, even though the push comes after: adding it later means
+  publishing the whole announcement again, which is another paid write. Leave it out only when
+  no push is planned.
 - `web` and `clone`: only a web page or an `https` git URL that really serves the repository.
   Leave them out rather than make one up.
 
@@ -111,6 +118,9 @@ nothing.
    `Authorization` header and the blob id in `X-SHA-256`. Check that the descriptor's `sha256` is
    your blob id before going on
    ([2.3](https://github.com/toon-protocol/relay/blob/main/docs/apps/git.md#23-upload-bud-02)).
+   The descriptor's `url` ends in an extension the server picks from the `Content-Type` (for
+   `application/octet-stream` it may be something odd, such as `.aaf`). Ignore it: readers fetch
+   `<server>/<blob id>`, with no extension.
 4. **Publish the state**: query the current `30618` first, then publish a new one with every ref,
    `HEAD`, a `blossom` tag per object you want readers to find, every earlier `arweave` tag, and
    a `blossom-index` when the objects do not fit in tags
@@ -205,11 +215,14 @@ fork you own:
 3. **Open the pull request** on the **upstream** repository: its `a` names the upstream
    announcement, `c` your tip commit, `branch-name` your branch, `merge-base` the upstream commit
    you started from, and `clone` the fork's `nostr://` URL,
-   `nostr://<your npub>/<relay host>/<d>`.
+   `nostr://<your npub>/<relay host>/<d>`. Your client's sending skill says how to turn your key
+   into an npub.
 
 **Reviewing a pull request from a fork.** Fetch its commits as section 3 does, with the fork's
 owner in place of the repository's: read the `30617` and `30618` signed by the key in the
-`clone` URL (the pull request's author when it names no URL), with the same `d`. That state is
+`clone` URL (the pull request's author when it names no URL), with the same `d`. A filter's
+`authors` takes the key in hex: decode the URL's npub as your client's sending skill says, and
+check that it is the pull request's author. That state is
 trusted only to find blob ids. Verify every object as section 3 says, and accept only a tip equal
 to the pull request's `c`. Never take the fork's refs as the repository's.
 
@@ -224,6 +237,10 @@ An issue is resolved when the change is in the repository, not when it is approv
    `r` tag for the merge commit. Publish it only after the push.
 3. Publish a `1631` on the issue: `e` `root` names the `1621`, with `a`, `p` and the
    repository's `euc` as `r`, and the pull request's id in the content.
+   NIP-34 lists a status's `p` tags as the repository's owner, the root event's author (here, the
+   issue's) and a revision's author. It says nothing about naming a pull request, or its author,
+   on an issue's status: that is an open question, so do not settle it. Give the `p` tags NIP-34
+   lists, one per distinct key, and name the pull request and its author in the content.
 
 Closing an issue without the change is a `1632`.
 
