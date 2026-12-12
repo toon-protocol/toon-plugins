@@ -232,6 +232,23 @@ test('a flag after a pipe, `&&`, `;`, `)` or a bare `--` is not the command\'s',
   assert.deepEqual(namedCommands(text, 'toon'), [['event', 'query'], ['x'], ['w']]);
 });
 
+test('a quoted `--` inside an argument is not the end-of-options separator', () => {
+  const text = [
+    '```',
+    'toon-client message send <pubkey> --content "hello -- world" --reply-to <id>',
+    "toon-client message send <pubkey> --content 'hello -- world' --reply-to <id>",
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['message', 'send'], flag: '--content' },
+    { command: ['message', 'send'], flag: '--reply-to' },
+    { command: ['message', 'send'], flag: '--content' },
+    { command: ['message', 'send'], flag: '--reply-to' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['message', 'send'], ['message', 'send']]);
+});
+
 test('a shell comment names no command or flag, but a quoted `#` is not one', () => {
   const text = [
     'Send it with `toon send g.toon.relay # use --bogus for X`.',

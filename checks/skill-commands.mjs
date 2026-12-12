@@ -188,9 +188,9 @@ function joinContinuations(text) {
 
 /**
  * The words of `rest` that are the command's own: those before a pipe, `&`, `;`, `)`, a
- * bare `--` or a shell comment. After `--` a word is an argument even when it looks like a
- * flag, and from a word that starts with an unquoted `#` to the end of the line the shell
- * reads a comment, so `toon send x # use --bogus` names no flag.
+ * bare `--` outside quotes or a shell comment. After a bare `--` a word is an argument
+ * even when it looks like a flag, and from a word that starts with an unquoted `#` to the
+ * end of the line the shell reads a comment, so `toon send x # use --bogus` names no flag.
  *
  * @param {string} rest
  */
@@ -199,8 +199,12 @@ function ownWords(rest) {
   let quote = null;
   for (const word of rest.split(/\s+/).filter(Boolean)) {
     if (quote === null && word.startsWith('#')) break;
+    // A `--` inside quotes is an argument's text, not the end-of-options separator:
+    // only break on one when no quote was open before the word, mirroring the `#`
+    // check above.
+    const quoted = quote !== null;
     quote = quoteAfter(word, quote);
-    if (word === '--') break;
+    if (!quoted && word === '--') break;
     const operator = word.search(/[|&;)]/);
     if (operator === -1) {
       words.push(word);
