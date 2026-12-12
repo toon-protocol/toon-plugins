@@ -13,6 +13,8 @@
 //     out, because the sandbox image is its own environment;
 //   - a step this runner cannot run faithfully (an `if:` condition, or a `${{ }}`
 //     expression) is skipped, and the skip is reported, never silent;
+//   - a step marked `continue-on-error: true` does not fail the gate when it
+//     fails: the failure is logged and the gate moves on;
 //   - `working-directory:` and `env:` on a step are applied to it.
 //
 // When there is no ci.yml, or no gate job in it, or no runnable step, THE GATE RUNS
@@ -32,6 +34,8 @@ type Sandbox = Awaited<ReturnType<typeof sandcastle.createSandbox>>;
 export interface GateStep {
   readonly name: string;
   readonly command: string;
+  /** Continue past this step's failure, as GitHub does for `continue-on-error: true`. */
+  readonly continueOnError?: boolean;
 }
 
 export interface GateFailure {
@@ -68,6 +72,7 @@ interface CiStep {
   if?: unknown;
   env?: unknown;
   'working-directory'?: unknown;
+  'continue-on-error'?: unknown;
 }
 
 /** The gate, from the text of ci.yml (`null` when there is no such file). */
@@ -107,7 +112,11 @@ export function gateFromCi(ciYaml: string | null): Gate {
     if (typeof step['working-directory'] === 'string') {
       command = `cd ${shellQuote(step['working-directory'])} && ${command}`;
     }
-    steps.push({ name, command });
+    steps.push(
+      step['continue-on-error'] === true
+        ? { name, command, continueOnError: true }
+        : { name, command }
+    );
   });
 
   if (steps.length === 0) {
@@ -156,6 +165,12 @@ export async function runGate(sandbox: Sandbox, steps: readonly GateStep[]): Pro
     ran.push(step.name);
 
     if (result.exitCode !== 0) {
+      if (step.continueOnError) {
+        console.log(
+          `  [gate] FAILED at ${step.name} (exit ${result.exitCode}). Continuing: the step is marked continue-on-error.`
+        );
+        continue;
+      }
       const combined = [result.stdout, result.stderr].filter(Boolean).join('\n');
       const output =
         combined.length > MAX_OUTPUT_CHARS
