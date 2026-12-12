@@ -89,7 +89,7 @@ export function namedFlags(text, binary) {
 /**
  * The text after `<binary> ` of every command the skill names: an inline code span, or a line
  * of a code block, that starts with it, and every later command in that span or code-block
- * line that does, after a pipe, `&&`, `||`, `;`, `&`, `(`, `$(` or `)`. Each runs up to the next
+ * line that does, after a pipe, `&&`, `||`, `;`, `&`, `(`, `$(`, `)` or a backtick. Each runs up to the next
  * shell operator: what follows a pipe or `&&` belongs to the next program, which is read on
  * its own. A line ending in `\` is read together with the line after it.
  *
@@ -129,15 +129,27 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A backtick
+ * substitution is a command of its own, as `$(...)` is: its contents are read too, and the
+ * command around it is read with the substitution left out, so a flag after the closing
+ * backtick is still the outer command's. An escaped backtick is a literal one and opens
+ * nothing; an unmatched one is a boundary, so what follows it is still read.
  *
  * @param {string} line
  * @returns {string[]}
  */
 function shellCommands(line) {
-  return line
-    .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+  const substitutions = [];
+  const outer = line.replace(/(?<!\\)`([^`]*)`/g, (_match, inner) => {
+    substitutions.push(inner);
+    return ' ';
+  });
+  return [
+    ...outer
+      .split(/\|\||&&|\$\(|(?<!\\)`|[|&;()]/)
+      .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '')),
+    ...substitutions.flatMap(shellCommands),
+  ];
 }
 
 /**
@@ -188,7 +200,7 @@ function joinContinuations(text) {
 
 /**
  * The words of `rest` that are the command's own: those before a pipe, `&`, `;`, `)`, a
- * bare `--` or a shell comment. After `--` a word is an argument even when it looks like a
+ * backtick, a bare `--` or a shell comment. After `--` a word is an argument even when it looks like a
  * flag, and from a word that starts with an unquoted `#` to the end of the line the shell
  * reads a comment, so `toon send x # use --bogus` names no flag.
  *
@@ -201,7 +213,7 @@ function ownWords(rest) {
     if (quote === null && word.startsWith('#')) break;
     quote = quoteAfter(word, quote);
     if (word === '--') break;
-    const operator = word.search(/[|&;)]/);
+    const operator = word.search(/[|&;)`]/);
     if (operator === -1) {
       words.push(word);
       continue;

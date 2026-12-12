@@ -285,6 +285,25 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command inside backtick substitution is read too, and the outer command keeps its flags', () => {
+  const text = [
+    '```',
+    'echo `toon send --bogus-flag`',
+    'x=`toon-client send g.r --made-up`',
+    'toon send `echo hi` --max-fee 3',
+    'echo \\`toon send --escaped\\`',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['send']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--bogus-flag' },
+    { command: ['send'], flag: '--max-fee' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [{ command: ['send'], flag: '--made-up' }]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
