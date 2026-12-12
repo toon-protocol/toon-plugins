@@ -96,6 +96,26 @@ const REPO: string = (() => {
   return value;
 })();
 
+/**
+ * `BASE` as the commit it is right now, resolved on the host before the sandbox
+  * starts. The runner must never hand the sandbox a bare branch name: inside it an
+ * agent session could tag an orphan commit as `main` and choose its own gate (and
+  * its own ahead count), and merely qualifying `refs/heads/main` would not suffice,
+ * since the session can `update-ref` that too. A full SHA alone is not enough
+  * either: a replace ref (`git replace <sha> <orphan>`) makes `git show` and
+   * `git rev-list` follow another commit, so both sandbox git reads below pass
+    * `--no-replace-objects`.
+   */
+const BASE_SHA: string = (() => {
+    const sha = execFileSync('gh', ['api', `repos/${REPO}/branches/${BASE}`, '--jq', '.commit.sha'], {
+          encoding: 'utf8',
+    }).trim();
+    if (!/^[0-9a-f]{40}$/.test(sha)) {
+          throw new Error(`Could not resolve ${BASE} to a commit SHA (got: ${JSON.stringify(sha)}).`);
+    }
+  return sha;
+})();  
+
 /** The only push URLs this runner will send a credential to. */
 const PUSH_URLS = new Set([`https://github.com/${REPO}`, `https://github.com/${REPO}.git`]);
 
@@ -238,7 +258,7 @@ async function main() {
     // added any. A rerun of an issue whose earlier run committed the implementation
     // and then failed later finds nothing left to do, and should go on to review,
     // gate and PR rather than fail (toon-protocol/connector#1436).
-    const ahead = await sandbox.exec(`git rev-list --count ${BASE}..HEAD`);
+    const ahead = await sandbox.exec(`git --no-replace-objects rev-list --count ${BASE_SHA}..HEAD`);
     const commitsOnBranch = ahead.exitCode === 0 ? Number(ahead.stdout.trim()) : NaN;
     if (!(commitsOnBranch > 0)) {
       throw new Error(
@@ -277,8 +297,9 @@ async function main() {
     // 3. Gate: CI's own commands, run by this runner. A red gate gets a bounded
     //    number of fix sessions with the exact failure; after that the run fails
     //    rather than open a red PR.
-    //    The steps come from ci.yml on the base branch, or there are none (run-gate.ts).
-    const gateSteps = (await loadGate(sandbox, BASE)).steps;
+    //    The steps come from ci.yml at the base branch's pinned commit, or there
+        //    are none (run-gate.ts).
+    const gateSteps = (await loadGate(sandbox, BASE_SHA)).steps;
     let gate = await runGate(sandbox, gateSteps);
     for (let attempt = 1; !gate.passed && attempt <= MAX_GATE_FIX_ATTEMPTS; attempt++) {
       console.log(`\nGate is red — fix attempt ${attempt}/${MAX_GATE_FIX_ATTEMPTS}.`);

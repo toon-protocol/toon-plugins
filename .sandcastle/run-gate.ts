@@ -20,8 +20,8 @@
 // and it means the first CI job that lands is gated on with no further factory change.
 // A ci.yml that is not valid YAML is an error: a broken file must not read as "no gate".
 //
-// The file is read from the BASE branch (see `loadGate`), not the branch under test, so
-// an agent cannot edit its own gate.
+// The file is read from the base commit the host pinned before the sandbox started
+// (see `loadGate`), not the branch under test, so an agent cannot edit its own gate.
 
 import { parse } from 'yaml';
 
@@ -117,11 +117,19 @@ export function gateFromCi(ciYaml: string | null): Gate {
 }
 
 /**
- * The gate for the branch under test: ci.yml as it is on `base`. Logs every note, and
- * says loudly when the gate is empty.
- */
-export async function loadGate(sandbox: Sandbox, base: string): Promise<Gate> {
-  const shown = await sandbox.exec(`git show ${base}:.github/workflows/ci.yml`);
+  * The gate for the branch under test: ci.yml as it is at `baseSha`, a commit SHA the
+  * host resolved before the sandbox started (see agent-implement-issue.ts). A bare
+   * branch name must never reach this function: inside the sandbox an agent session
+ * could tag an orphan commit as that name and choose its own gate. A full SHA alone
+   * is not enough either: a replace ref (`git replace <sha> <orphan>`) makes `git show`
+     * return another commit's file, so the read below passes `--no-replace-objects`.
+       * Logs every note, and says loudly when the gate is empty.
+  /
+export async function loadGate(sandbox: Sandbox, baseSha: string): Promise<Gate> {
+  if (!/^[0-9a-f]{40}$/.test(baseSha)) {
+    throw new Error(`loadGate needs a pinned commit SHA, not a branch name (got: ${JSON.stringify(baseSha)}).`);
+  }
+  const shown = await sandbox.exec(`git --no-replace-objects show ${baseSha}:.github/workflows/ci.yml`);
   const gate = gateFromCi(shown.exitCode === 0 ? shown.stdout : null);
   for (const note of gate.notes) console.log(`  [gate] NOTE: ${note}`);
   return gate;
