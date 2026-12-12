@@ -36,6 +36,7 @@ import * as sandcastle from '@ai-hero/sandcastle';
 import { docker } from '@ai-hero/sandcastle/sandboxes/docker';
 import { sandboxSecrets } from './sandbox-secrets.ts';
 import { mintAppToken } from './mint-app-token.ts';
+import { TOKEN_PATH, stagePushTokenCommand } from './push-token.ts';
 import { fixPrompt, loadGate, runGate } from './run-gate.ts';
 
 const issueNumber: string = (() => {
@@ -79,9 +80,6 @@ const hooks = {
 };
 
 type Sandbox = Awaited<ReturnType<typeof sandcastle.createSandbox>>;
-
-/** Where the fresh token is staged inside the container. Mode 600, deleted after use. */
-const TOKEN_PATH = '/tmp/.sandcastle-push-token';
 
 /** `owner/repo` this run pushes to. Validated so it is safe inside the helper below. */
 const REPO: string = (() => {
@@ -152,7 +150,10 @@ async function pushBranch(
     return fail(`[${label}] could not obtain a push credential: ${(err as Error).message}`);
   }
 
-  const stage = await sandbox.exec(`umask 077 && cat > ${TOKEN_PATH}`, { stdin: token });
+  // Stage with rm -f + exclusive-create (push-token.ts): a pre-planted symlink or
+  // world-readable file at TOKEN_PATH must not receive the token (#84), and a
+  // FIFO replanted mid-staging must fail closed instead of hanging the push.
+  const stage = await sandbox.exec(stagePushTokenCommand(), { stdin: token });
   if (stage.exitCode !== 0) {
     return fail(`[${label}] failed to stage the push credential (exit ${stage.exitCode}).`);
   }
