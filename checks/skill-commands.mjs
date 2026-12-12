@@ -128,16 +128,89 @@ function withoutComment(line) {
 }
 
 /**
- * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
+ * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`
+ * (a process substitution is read whole, by `splitProcessSubstitutions`),
  * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
  *
  * @param {string} line
  * @returns {string[]}
  */
 function shellCommands(line) {
-  return line
-    .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+  return splitProcessSubstitutions(line).flatMap((part) =>
+    part
+      .split(/\|\||&&|\$\(|[|&;()]/)
+      .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '')),
+  );
+}
+
+/**
+ * `line` as its outer command plus the command inside each process substitution:
+ * `toon send --file <(cat payload) --yes` is `toon send --file <file> --yes` and
+ * `cat payload`, so a flag after the substitution is the outer command's and a named
+ * command inside one is read on its own. Splitting at the parentheses instead cut the
+ * outer command at `<(` and dropped every flag after `)`. A substitution in quotes or
+ * escaped is a literal word, and an unmatched `<(` is left as it is, so the old split
+ * still reads past it.
+ *
+ * @param {string} line
+ * @returns {string[]}
+ */
+function splitProcessSubstitutions(line) {
+  let outer = '';
+  const inners = [];
+  let quote = null;
+  for (let i = 0; i < line.length; i += 1) {
+    const char = line[i];
+    if (quote !== null) {
+      outer += char;
+      if (quote !== "'" && char === '\\' && i + 1 < line.length) {
+        outer += line[i + 1];
+        i += 1;
+      } else if (char === quote) quote = null;
+      continue;
+    }
+    if (char === '\\' && i + 1 < line.length) {
+      outer += char + line[i + 1];
+      i += 1;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+      outer += char;
+      continue;
+    }
+    if ((char === '<' || char === '>') && line[i + 1] === '(') {
+      let depth = 1;
+      let innerQuote = null;
+      let end = -1;
+      for (let j = i + 2; j < line.length; j += 1) {
+        const inner = line[j];
+        if (innerQuote !== null) {
+          if (innerQuote !== "'" && inner === '\\') j += 1;
+          else if (inner === innerQuote) innerQuote = null;
+          continue;
+        }
+        if (inner === '\\') j += 1;
+        else if (inner === "'" || inner === '"') innerQuote = inner;
+        else if (inner === '(') depth += 1;
+        else if (inner === ')') {
+          depth -= 1;
+          if (depth === 0) {
+            end = j;
+            break;
+          }
+        }
+      }
+      if (end !== -1) {
+        inners.push(...splitProcessSubstitutions(line.slice(i + 2, end)));
+        outer += '<file>';
+        i = end;
+        continue;
+      }
+    }
+    outer += char;
+  }
+  return [outer, ...inners];
 }
 
 /**
@@ -195,6 +268,9 @@ function joinContinuations(text) {
  * @param {string} rest
  */
 function ownWords(rest) {
+  // A process substitution is one argument, not the end of the command: what follows
+  // `)` is still this command's, on the prose path as in a span or code-block line.
+  rest = splitProcessSubstitutions(rest)[0];
   const words = [];
   let quote = null;
   for (const word of rest.split(/\s+/).filter(Boolean)) {
