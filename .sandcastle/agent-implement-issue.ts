@@ -36,6 +36,7 @@ import * as sandcastle from '@ai-hero/sandcastle';
 import { docker } from '@ai-hero/sandcastle/sandboxes/docker';
 import { sandboxSecrets } from './sandbox-secrets.ts';
 import { mintAppToken } from './mint-app-token.ts';
+import { PUSH_TOKEN_PATH, withStagedPushToken } from './push-token.ts';
 import { fixPrompt, loadGate, runGate } from './run-gate.ts';
 
 const issueNumber: string = (() => {
@@ -80,9 +81,6 @@ const hooks = {
 
 type Sandbox = Awaited<ReturnType<typeof sandcastle.createSandbox>>;
 
-/** Where the fresh token is staged inside the container. Mode 600, deleted after use. */
-const TOKEN_PATH = '/tmp/.sandcastle-push-token';
-
 /** `owner/repo` this run pushes to. Validated so it is safe inside the helper below. */
 const REPO: string = (() => {
   const value =
@@ -99,7 +97,7 @@ const REPO: string = (() => {
 /** The only push URLs this runner will send a credential to. */
 const PUSH_URLS = new Set([`https://github.com/${REPO}`, `https://github.com/${REPO}.git`]);
 
-// Git credential helper that reads the token from TOKEN_PATH. The empty
+// Git credential helper that reads the token from PUSH_TOKEN_PATH. The empty
 // `credential.helper=` before it on the command line resets git's helper list, so
 // any helper configured earlier in the container is not consulted first. The token reaches the file over stdin, so it never
 // appears in argv or in a log line.
@@ -114,7 +112,7 @@ const FRESH_CREDENTIAL_HELPER =
   `while IFS== read -r k v; do case "$k" in protocol) p=$v;; host) h=$v;; path) u=$v;; esac; done; ` +
   `test "$p" = https && test "$h" = github.com && ` +
   `{ test "$u" = ${REPO} || test "$u" = ${REPO}.git; } && ` +
-  `{ echo username=x-access-token; echo "password=$(cat ${TOKEN_PATH})"; }; }; f`;
+  `{ echo username=x-access-token; echo "password=$(cat ${PUSH_TOKEN_PATH})"; }; }; f`;
 
 /**
  * Push the branch from inside the sandbox with a newly minted App token, and
@@ -152,28 +150,19 @@ async function pushBranch(
     return fail(`[${label}] could not obtain a push credential: ${(err as Error).message}`);
   }
 
-  const stage = await sandbox.exec(`umask 077 && cat > ${TOKEN_PATH}`, { stdin: token });
-  if (stage.exitCode !== 0) {
-    return fail(`[${label}] failed to stage the push credential (exit ${stage.exitCode}).`);
-  }
-
-  try {
+  const error = await withStagedPushToken(sandbox, token, async () => {
     const push = await sandbox.exec(
       `git -c credential.helper= -c credential.useHttpPath=true ` +
         `-c credential.helper='${FRESH_CREDENTIAL_HELPER}' ` +
         `push --no-verify -u origin ${branch}`,
       { onLine: (line) => console.log(`  [${label}] ${line}`) }
     );
-    if (push.exitCode !== 0) {
-      return fail(
-        `[${label}] git push of '${branch}' failed (exit ${push.exitCode}).\n${push.stderr}`
-      );
-    }
-    return true;
-  } finally {
-    // Leave no usable credential in the container for the agent sessions that follow.
-    await sandbox.exec(`rm -f ${TOKEN_PATH}`);
-  }
+    return push.exitCode === 0
+      ? null
+      : `git push of '${branch}' failed (exit ${push.exitCode}).\n${push.stderr}`;
+  });
+  if (error !== null) return fail(`[${label}] ${error}`);
+  return true;
 }
 
 /** Last `<review-summary>` block in a session's output, or null if it wrote none. */
