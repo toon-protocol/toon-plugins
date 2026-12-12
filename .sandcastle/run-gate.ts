@@ -13,7 +13,12 @@
 //     out, because the sandbox image is its own environment;
 //   - a step this runner cannot run faithfully (an `if:` condition, or a `${{ }}`
 //     expression) is skipped, and the skip is reported, never silent;
-//   - `working-directory:` and `env:` on a step are applied to it.
+//   - `working-directory:` and `env:` on a step are applied to it, and a step
+//     also inherits the job's and the workflow's `env:` and
+//     `defaults.run.working-directory` (step wins over job over workflow);
+//   - a step runs under bash, so a `shell:` that is not a POSIX shell the
+//     sandbox can run (`bash` or `sh`) — on the step, or inherited from
+//     `defaults.run.shell` — is skipped, and the skip is reported, never silent.
 //
 // When there is no ci.yml, or no gate job in it, or no runnable step, THE GATE RUNS
 // NOTHING and says so in the log. That is the honest state of a repository with no CI,
@@ -67,7 +72,18 @@ interface CiStep {
   uses?: unknown;
   if?: unknown;
   env?: unknown;
+  shell?: unknown;
   'working-directory'?: unknown;
+}
+
+interface CiDefaults {
+  run?: { 'working-directory'?: unknown; shell?: unknown };
+}
+
+interface CiJob {
+  env?: unknown;
+  defaults?: CiDefaults;
+  steps?: CiStep[];
 }
 
 /** The gate, from the text of ci.yml (`null` when there is no such file). */
@@ -79,16 +95,34 @@ export function gateFromCi(ciYaml: string | null): Gate {
 
   if (ciYaml === null) return none('There is no .github/workflows/ci.yml on the base branch.');
 
-  const doc = parse(ciYaml) as { jobs?: Record<string, { steps?: CiStep[] }> } | null;
+  const doc = parse(ciYaml) as {
+    env?: unknown;
+    defaults?: CiDefaults;
+    jobs?: Record<string, CiJob>;
+  } | null;
   const jobs = doc?.jobs ?? {};
   const jobName = GATE_JOBS.find((name) => name in jobs);
   if (!jobName) {
     return none('ci.yml has no `gate` or `checks` job.');
   }
+  const job = jobs[jobName];
+  const workflowEnv = (doc?.env ?? {}) as Record<string, unknown>;
+  const jobEnv = (job?.env ?? {}) as Record<string, unknown>;
+  const workflowRun = (doc?.defaults?.run ?? {}) as {
+    'working-directory'?: unknown;
+    shell?: unknown;
+  };
+  const jobRun = (job?.defaults?.run ?? {}) as { 'working-directory'?: unknown; shell?: unknown };
+  const workflowDir =
+    typeof workflowRun['working-directory'] === 'string' ? workflowRun['working-directory'] : undefined;
+  const jobDir =
+    typeof jobRun['working-directory'] === 'string' ? jobRun['working-directory'] : undefined;
+  const workflowShell = typeof workflowRun.shell === 'string' ? workflowRun.shell : undefined;
+  const jobShell = typeof jobRun.shell === 'string' ? jobRun.shell : undefined;
 
   const steps: GateStep[] = [];
   const notes: string[] = [];
-  (jobs[jobName]?.steps ?? []).forEach((step, index) => {
+  (job?.steps ?? []).forEach((step, index) => {
     if (typeof step.run !== 'string') return; // `uses:` — setup, not a command
     const name = typeof step.name === 'string' ? step.name : `step ${index + 1}`;
     if (step.if !== undefined) {
@@ -100,12 +134,47 @@ export function gateFromCi(ciYaml: string | null): Gate {
       return;
     }
     let command = step.run.replace(/\n$/, '');
-    const env = Object.entries((step.env ?? {}) as Record<string, unknown>);
+    const mergedEnv = {
+      ...workflowEnv,
+      ...jobEnv,
+      ...((step.env ?? {}) as Record<string, unknown>),
+    };
+    let workingDirectory = jobDir ?? workflowDir;
+    if (typeof step['working-directory'] === 'string') {
+      workingDirectory = step['working-directory'];
+    }
+    const inheritedExpr =
+      JSON.stringify(mergedEnv).includes('${{') ||
+      (workingDirectory !== undefined && workingDirectory.includes('${{'));
+    if (inheritedExpr) {
+      notes.push(`Skipped "${name}": an inherited env or working-directory uses a \${{ }} expression this runner cannot evaluate.`);
+      return;
+    }
+    // Steps run under bash (see `underBash`): a shell this runner cannot run
+    // faithfully is skipped, never silently run wrong. Precedence is step >
+    // job defaults > workflow defaults, matching GitHub Actions. The first
+    // word is the shell itself (`bash --noprofile ...` is still bash).
+    const stepShell = typeof step.shell === 'string' ? step.shell : undefined;
+    const shell = stepShell ?? jobShell ?? workflowShell;
+    if (shell !== undefined && shell.includes('${{')) {
+      notes.push(`Skipped "${name}": its shell uses a \${{ }} expression this runner cannot evaluate.`);
+      return;
+    }
+    const shellName = shell?.trim().split(/\s+/)[0]?.split('/').pop() ?? '';
+    if (shell !== undefined && shellName !== 'bash' && shellName !== 'sh') {
+      const source =
+        stepShell !== undefined ? 'its `shell:`' : 'an inherited `defaults.run.shell:`';
+      notes.push(
+        `Skipped "${name}": ${source} is '${shell}', which this runner cannot run faithfully (steps run under bash).`
+      );
+      return;
+    }
+    const env = Object.entries(mergedEnv);
     if (env.length > 0) {
       command = `export ${env.map(([k, v]) => `${k}=${shellQuote(String(v))}`).join(' ')} && ${command}`;
     }
-    if (typeof step['working-directory'] === 'string') {
-      command = `cd ${shellQuote(step['working-directory'])} && ${command}`;
+    if (workingDirectory !== undefined) {
+      command = `cd ${shellQuote(workingDirectory)} && ${command}`;
     }
     steps.push({ name, command });
   });
