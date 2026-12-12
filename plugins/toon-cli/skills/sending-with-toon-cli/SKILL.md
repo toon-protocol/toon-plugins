@@ -209,7 +209,7 @@ NIP-01 filter, and costs nothing. A data skill's read is the filter, given as `-
 toon event query <ws-url> --filter '{"kinds":[1],"authors":["<key>"],"limit":20}'
 ```
 
-- Reading another relay needs no agent node, no passphrase and no wallet: `toon event query`
+- Reading another relay needs no agent node, no peering, no passphrase and no wallet: `toon event query`
   works on a machine where `toon init` never ran, and writes nothing. Only your own relay and
   `--following` need your node.
 - Your own relay is read at the `ws://host:port` that `toon status` prints for it (`read_address`
