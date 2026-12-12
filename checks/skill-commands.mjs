@@ -136,7 +136,10 @@ function withoutComment(line) {
  */
 function shellCommands(line) {
   return line
-    .split(/\|\||&&|\$\(|[|&;()]/)
+    .replace(/(\d*)>(?:&(\d+|-))/g, '$1>$2')
+    .replace(/(\d*)<&(\d+|-)/g, '$1<$2')
+      .replace(/&>>?/g, '>')
+      .split(/\|\||&&|\$\(|[|&;()]/)
     .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
 }
 
