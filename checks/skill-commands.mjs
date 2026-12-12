@@ -328,6 +328,26 @@ export function lowestSupportedVersion(root, plugin) {
 }
 
 /**
+ * True when a backtick run outside the code blocks opens an inline span that never closes,
+ * i.e. a stray backtick is present. It follows the rules `inlineSpans` uses to pair runs
+ * (a span closes on a run of the same length) and `outsideCodeBlocks` uses to find fences,
+ * so it agrees with how the skills are actually read: a stray backtick would hide every
+ * command after it, and the check refuses the file instead of guessing.
+ *
+ * @param {string} text
+ */
+export function hasUnbalancedBacktick(text) {
+  const code = outsideCodeBlocks(text);
+  const runs = /`+/g;
+  let open = null;
+  for (let run = runs.exec(code); run !== null; run = runs.exec(code)) {
+    if (open === null) open = run;
+    else if (run[0].length === open[0].length) open = null;
+  }
+  return open !== null;
+}
+
+/**
  * Every problem with the commands the skills under `root/plugins` name, one line each.
  * No problems means the check passes.
  *
@@ -342,6 +362,11 @@ export async function checkRepo(root, runHelp) {
       path,
       text: readFileSync(join(root, path), 'utf8'),
     }));
+    for (const { path, text } of files) {
+      if (hasUnbalancedBacktick(text)) {
+        problems.push(`${path}: unbalanced backtick, so the commands it names cannot be read reliably`);
+      }
+    }
     for (const [owner, client] of Object.entries(CLIENTS)) {
       const named = files.flatMap(({ path, text }) =>
         namedCommands(text, client.binary).map((command) => ({ path, command })),

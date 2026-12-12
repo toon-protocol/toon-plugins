@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import {
   checkRepo,
   clientEnv,
+  hasUnbalancedBacktick,
   inlineSpans,
   lockedClient,
   lowestSupportedVersion,
@@ -459,3 +460,44 @@ test('fails with a clear message on a platform toon publishes no asset for', () 
   assert.throws(() => releasePlatform('darwin', 'x64'), /no release asset for macOS on x86_64/);
   assert.throws(() => releasePlatform('win32', 'x64'), /no release asset for win32/);
 });
+
+test('a stray backtick outside a code fence is flagged', () => {
+  assert.equal(hasUnbalancedBacktick('A lone ` in prose.\nRun `toon event publish`.'), true);
+  assert.equal(hasUnbalancedBacktick('The `toon binary is here, then `toon foo` later.'), true);
+});
+
+test('balanced backticks, and backticks inside a code fence, are not flagged', () => {
+  assert.equal(hasUnbalancedBacktick('Run `toon event publish` and `toon probe`.'), false);
+  assert.equal(hasUnbalancedBacktick('Text.\n```\ntoon a ` b\n```\nRun `toon c`.'), false);
+  assert.equal(hasUnbalancedBacktick('~~~\ntoon a `\n~~~\n'), false);
+});
+
+test('a skill file with a stray backtick fails the check instead of hiding commands', async () => {
+  const root = repo({
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md': sendingWithToonCli('`toon --version`'),
+    'plugins/toon-cli/skills/operating-an-agent-node/SKILL.md': 'A lone ` in prose.\nRun `toon event publish`.',
+  });
+  const { runHelp } = binaries('toon@0.3.0', 'toon@0.3.0 event publish');
+
+  const problems = await checkRepo(root, runHelp);
+
+  assert.ok(problems.some((problem) => /^plugins\/toon-cli\/skills\/operating-an-agent-node\/SKILL.md: unbalanced backtick/.test(problem)));
+  assert.match(problems[0], /^plugins\/toon-cli\/skills\/operating-an-agent-node\/SKILL\.md: unbalanced backtick/);
+});
+
+test('a fence indented four spaces is not a fence, so a stray backtick after it is flagged', () => {
+  assert.equal(hasUnbalancedBacktick('Text\n    ```\nA lone ` in prose.\n'), true);
+});
+
+test('a ~~~ line does not close a ``` block', () => {
+  assert.equal(hasUnbalancedBacktick('```\ntoon a\n~~~\n`stray\n```\nDone.\n'), false);
+});
+
+test('a double-backtick span holding a single backtick is balanced', () => {
+  assert.equal(hasUnbalancedBacktick('Use ``a`b`` here.'), false);
+});
+
+test('mismatched run lengths leave a span open even when the backtick count is even', () => {
+  assert.equal(hasUnbalancedBacktick('`` a ` b `'), true);
+});
+
