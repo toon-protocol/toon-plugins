@@ -91,7 +91,9 @@ export function namedFlags(text, binary) {
  * of a code block, that starts with it, and every later command in that span or code-block
  * line that does, after a pipe, `&&`, `||`, `;`, `&`, `(`, `$(` or `)`. Each runs up to the next
  * shell operator: what follows a pipe or `&&` belongs to the next program, which is read on
- * its own. A line ending in `\` is read together with the line after it.
+ * its own. A command inside a `$(...)` substitution is read too, and a flag after the
+ * substitution's closing `)` is still the outer command's. A line ending in `\` is read
+ * together with the line after it.
  *
  * A line outside a fenced code block counts only when it starts with the binary, as before:
  * prose is not split at shell operators.
@@ -129,15 +131,76 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A command
+ * substitution is a command of its own: its contents are read too, and the command around it
+ * is read with the substitution left out, so a flag after the closing `)` is still the outer
+ * command's.
  *
  * @param {string} line
  * @returns {string[]}
  */
 function shellCommands(line) {
-  return line
-    .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+  const { outer, substitutions } = splitSubstitutions(line);
+  return [
+    ...outer
+      .split(/\|\||&&|\$\(|[|&;()]/)
+      .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '')),
+    ...substitutions.flatMap(shellCommands),
+  ];
+}
+
+/**
+ * `line` with each balanced `$(...)` span replaced by a space, and the spans' contents, in
+ * order. A span is balanced by counting `(` and `)` under the existing quote/escape model:
+ * a paren inside quotes closes nothing, an escaped paren counts as neither, and `$(` inside
+ * single quotes is literal, so it opens nothing; `$((...))` arithmetic nests the same way.
+ * An unmatched `$(` is left in place, so the split below still reads past it as before.
+ *
+ * @param {string} line
+ * @returns {{ outer: string, substitutions: string[] }}
+ */
+function splitSubstitutions(line) {
+  const substitutions = [];
+  let outer = '';
+  let quote = null;
+  let i = 0;
+  while (i < line.length) {
+    const char = line[i];
+    if (quote !== "'" && char === '\\') {
+      outer += line.slice(i, i + 2);
+      i += 2;
+      continue;
+    }
+    if (quote === null && (char === "'" || char === '"')) quote = char;
+    else if (char === quote) quote = null;
+    if ((quote === null || quote === '"') && char === '$' && line[i + 1] === '(') {
+      let depth = 1;
+      let j = i + 2;
+      let innerQuote = null;
+      while (j < line.length && depth > 0) {
+        const c = line[j];
+        if (innerQuote !== "'" && c === '\\') {
+          j += 2;
+          continue;
+        }
+        if (innerQuote === null && (c === "'" || c === '"')) innerQuote = c;
+        else if (c === innerQuote) innerQuote = null;
+        else if (innerQuote === null && c === '(') depth += 1;
+        else if (innerQuote === null && c === ')') depth -= 1;
+        j += 1;
+      }
+      if (depth === 0) {
+        substitutions.push(line.slice(i + 2, j - 1));
+        outer += ' ';
+        i = j;
+        continue;
+      }
+      // Unmatched: leave the `$(` in place.
+    }
+    outer += char;
+    i += 1;
+  }
+  return { outer, substitutions };
 }
 
 /**
@@ -190,14 +253,17 @@ function joinContinuations(text) {
  * The words of `rest` that are the command's own: those before a pipe, `&`, `;`, `)`, a
  * bare `--` or a shell comment. After `--` a word is an argument even when it looks like a
  * flag, and from a word that starts with an unquoted `#` to the end of the line the shell
- * reads a comment, so `toon send x # use --bogus` names no flag.
+ * reads a comment, so `toon send x # use --bogus` names no flag. A `)` that closes a command
+ * substitution opened inside the invocation cuts nothing: the substitution is read out
+ * first, so a flag after it is still the command's.
  *
  * @param {string} rest
  */
 function ownWords(rest) {
+  const { outer } = splitSubstitutions(rest);
   const words = [];
   let quote = null;
-  for (const word of rest.split(/\s+/).filter(Boolean)) {
+  for (const word of outer.split(/\s+/).filter(Boolean)) {
     if (quote === null && word.startsWith('#')) break;
     quote = quoteAfter(word, quote);
     if (word === '--') break;
