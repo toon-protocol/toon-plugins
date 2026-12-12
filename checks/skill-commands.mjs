@@ -493,7 +493,14 @@ function skillFiles(root, plugin) {
  */
 export function releasePlatform(os = platform(), cpu = arch()) {
   const arm = cpu === 'arm64';
-  if (os === 'linux') return arm ? 'linux-aarch64' : 'linux-x86_64';
+  if (os === 'linux') {
+    if (cpu === 'x64') return 'linux-x86_64';
+    if (arm) return 'linux-aarch64';
+    throw new Error(
+      `toon publishes no release asset for Linux on ${cpu}. ` +
+        'Run this check on x86_64 or arm64 Linux, or on Apple Silicon macOS, where toon is published.',
+    );
+  }
   if (os === 'darwin') {
     if (!arm) {
       throw new Error(
