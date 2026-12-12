@@ -36,7 +36,7 @@ import * as sandcastle from '@ai-hero/sandcastle';
 import { docker } from '@ai-hero/sandcastle/sandboxes/docker';
 import { sandboxSecrets } from './sandbox-secrets.ts';
 import { mintAppToken } from './mint-app-token.ts';
-import { fixPrompt, loadGate, runGate } from './run-gate.ts';
+import {assertCleanWorktree,  fixPrompt, loadGate, runGate } from './run-gate.ts';
 
 const issueNumber: string = (() => {
   const value = process.env.SANDCASTLE_ISSUE_NUMBER?.trim();
@@ -279,6 +279,10 @@ async function main() {
     //    rather than open a red PR.
     //    The steps come from ci.yml on the base branch, or there are none (run-gate.ts).
     const gateSteps = (await loadGate(sandbox, BASE)).steps;
+    // The gate must describe the tree the push sends: anything the implement or
+        // review session left uncommitted is in the worktree when the gate runs, then
+        // silently dropped by the push (toon-plugins#142).
+        await assertCleanWorktree(sandbox, 'before the gate');
     let gate = await runGate(sandbox, gateSteps);
     for (let attempt = 1; !gate.passed && attempt <= MAX_GATE_FIX_ATTEMPTS; attempt++) {
       console.log(`\nGate is red — fix attempt ${attempt}/${MAX_GATE_FIX_ATTEMPTS}.`);
@@ -289,6 +293,9 @@ async function main() {
         prompt: fixPrompt(gate.failure!, attempt, MAX_GATE_FIX_ATTEMPTS),
       });
       await pushBranch(sandbox, `push:gate-fix-${attempt}`, { bestEffort: true });
+            // The fix session may have edited a file without committing it; the gate
+            // must not re-run on that dirty tree (toon-plugins#142).
+            await assertCleanWorktree(sandbox, `after gate-fix-${attempt}`);
       gate = await runGate(sandbox, gateSteps);
     }
     if (!gate.passed) {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
-import { gateFromCi, runGate } from './run-gate.ts';
+import { assertCleanWorktree, gateFromCi, runGate } from './run-gate.ts';
 
 const CI = `
 name: CI
@@ -165,4 +165,51 @@ test('a step containing single quotes survives the quoting', async () => {
   );
   assert.equal(result.failure!.exitCode, 3);
   assert.equal(result.failure!.output.trim(), "one quoted it's it's");
+});
+
+// A sandbox whose `git status --porcelain` answers with canned output, so the
+// worktree assertions are unit tests, not a git installation check.
+const statusSandbox = (stdout: string, exitCode = 0) =>
+    ({
+          exec: async () => ({ exitCode, stdout, stderr: '' }),
+    }) as unknown as Parameters<typeof assertCleanWorktree>[0];
+
+test('a clean worktree passes the pre-gate check', async () => {
+    await assertCleanWorktree(statusSandbox(''), 'before the gate');
+});
+
+test('a modified file fails the check and names the path', async () => {
+    await assert.rejects(
+          () => assertCleanWorktree(statusSandbox(' M .sandcastle/run-gate.ts\n'), 'before the gate'),
+          /run-gate\.ts/
+        );
+});
+
+test('a staged file fails the check and names the path', async () => {
+    await assert.rejects(
+          () => assertCleanWorktree(statusSandbox('A  .sandcastle/new-helper.ts\n'), 'before the gate'),
+          /new-helper\.ts/
+        );
+});
+
+test('an untracked file fails the check and names the path', async () => {
+    await assert.rejects(
+          () => assertCleanWorktree(statusSandbox('?? scratch-notes.txt\n'), 'before the gate'),
+          /scratch-notes\.txt/
+        );
+});
+
+test('several dirty paths are all named', async () => {
+    await assert.rejects(
+          () =>
+                  assertCleanWorktree(statusSandbox(' M a.ts\n?? b.txt\n'), 'before the gate'),
+          (err: Error) => /a\.ts/.test(err.message) && /b\.txt/.test(err.message)
+        );
+});
+
+test('a failing git status fails the check instead of passing silently', async () => {
+    await assert.rejects(
+          () => assertCleanWorktree(statusSandbox('', 128), 'before the gate'),
+          /git status --porcelain.*128/
+        );
 });

@@ -177,6 +177,38 @@ export async function runGate(sandbox: Sandbox, steps: readonly GateStep[]): Pro
   return { passed: true, ran, failure: null };
 }
 
+/**
+ * Fail unless the sandbox worktree is clean, so the gate describes the tree the
+  * push sends. `git status --porcelain` lists every modified, staged or untracked
+   * path (toon-plugins#142): a gate-fix session that edits a file and forgets to
+    * commit would otherwise re-run the gate on the dirty worktree, see green, and
+     * push the old HEAD while the PR body claims the gate passed. ``--porcelain`
+      * already excludes gitignored paths, so gate-generated artifacts that are ignored
+       * never trip this. `context` says where in the run the check ran, so the failure
+        * names the moment the tree went dirty.
+         */
+export async function assertCleanWorktree(sandbox: Sandbox, context: string): Promise<void> {
+    const result = await sandbox.exec('git status --porcelain');
+    if (result.exitCode !== 0) {
+          throw new Error(
+                  `Could not check the worktree is clean ${context}: ` +
+                    `'git status --porcelain' exited ${result.exitCode}.` +
+                    (result.stderr ? `\n${result.stderr}` : '')
+                );
+    }
+    const dirty = result.stdout
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (dirty.length > 0) {
+          throw new Error(
+                  `The worktree is dirty ${context}, so the gate would run on a tree the push never sends ` +
+                    `(uncommitted changes are dropped by the push). Commit or discard:\n` +
+                    dirty.join('\n')
+                );
+    }
+}
+
 /** The prompt handed to a fix iteration. Concrete failure, no room to reinterpret the task. */
 export function fixPrompt(failure: GateFailure, attempt: number, maxAttempts: number): string {
   return [
