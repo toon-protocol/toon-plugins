@@ -105,9 +105,14 @@ export function sandboxSecrets(
   envFile: Record<string, string> = readSandcastleEnv()
 ): Record<string, string> {
   const env: Record<string, string> = {};
-  if (host.CLAUDE_CODE_OAUTH_TOKEN) env.CLAUDE_CODE_OAUTH_TOKEN = host.CLAUDE_CODE_OAUTH_TOKEN;
-  if (host.SANDBOX_GH_TOKEN) {
-    env.GH_TOKEN = host.SANDBOX_GH_TOKEN;
+  // A whitespace-only value is a blank secret, not a credential: treat it as
+  // absent so the fail-closed Actions check below still fires (and a blank
+  // CLAUDE_CODE_OAUTH_TOKEN does not clobber the .sandcastle/.env value).
+  const claudeToken = host.CLAUDE_CODE_OAUTH_TOKEN?.trim();
+  const sandboxToken = host.SANDBOX_GH_TOKEN?.trim();
+  if (claudeToken) env.CLAUDE_CODE_OAUTH_TOKEN = claudeToken;
+  if (sandboxToken) {
+    env.GH_TOKEN = sandboxToken;
   } else if (host.GITHUB_ACTIONS === 'true') {
     throw new Error(
       'SANDBOX_GH_TOKEN is not set. The sandbox needs its own issues-only token ' +
