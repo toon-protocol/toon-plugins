@@ -129,7 +129,10 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading shell prefix: `do`, `then`, `else`, `!` or `time`
+ * (with its flags, as in `time -p`), the `command` builtin (with its flags, as in
+ * `command -v`), or a `{` opening a brace group. Each prefix is stripped repeatedly, so
+ * `{ time -p toon ...; }` reads as the command it runs.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +140,11 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      command
+        .trimStart()
+        .replace(/^(?:(?:do|then|else|!)\s+|time(?:\s+-[a-zA-Z]+)*\s+|command(?:\s+-[a-zA-Z]+)*\s+|\{\s+)+/, ''),
+    );
 }
 
 /**
