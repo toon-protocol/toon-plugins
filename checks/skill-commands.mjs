@@ -129,15 +129,28 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!`, `time` or `exec`, or a
+ * leading `env` with the options and `NAME=value` assignments that precede its command. Those
+ * prefixes introduce the command that follows them, so `env FOO=1 toon send` and `exec toon send`
+ * name `toon send` just as the bare command does; what follows an `env` that names no binary
+ * (`env FOO=1 printenv`) or an `exec` with only a redirection is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
  */
 function shellCommands(line) {
-  return line
-    .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+  // An `env` option that takes no command of its own: `-i`/`-`/`--ignore-environment`, the
+  // end-of-options `--`, or `-u`/`--unset`/`-C`/`--chdir` with its argument, joined or separate.
+  const envOption =
+    String.raw`(?:--(?:ignore-environment|unset(?:=\S+|\s+\S+)|chdir(?:=\S+|\s+\S+))?` +
+    String.raw`|-[i]*[uC]\s*\S+|-[i]*|-)`; // a bare `-` is `-i`; `--` alone ends the options
+  // A `NAME=value` assignment, whose value may be quoted or escaped so it can hold a space:
+  // `FOO="a b"`, `FOO='a b'` and `FOO=a\ b` are each one assignment, not the command.
+  const assignment = String.raw`[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\\.|\S)*`;
+  const prefix = new RegExp(
+    String.raw`^(?:(?:do|then|else|time|!|exec)\s+|env\s+(?:(?:${envOption}|${assignment})\s+)*)+`,
+  );
+  return line.split(/\|\||&&|\$\(|[|&;()]/).map((command) => command.trimStart().replace(prefix, ''));
 }
 
 /**
