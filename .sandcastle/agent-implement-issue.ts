@@ -36,18 +36,14 @@ import * as sandcastle from '@ai-hero/sandcastle';
 import { docker } from '@ai-hero/sandcastle/sandboxes/docker';
 import { sandboxSecrets } from './sandbox-secrets.ts';
 import { mintAppToken } from './mint-app-token.ts';
+import { canonicalIssueNumber } from './issue-number.ts';
 import { fixPrompt, loadGate, runGate } from './run-gate.ts';
 
-const issueNumber: string = (() => {
-  const value = process.env.SANDCASTLE_ISSUE_NUMBER?.trim();
-  if (!value || !/^\d+$/.test(value)) {
-    throw new Error(
-      'SANDCASTLE_ISSUE_NUMBER must be set to a numeric issue number ' +
-        `(got: ${JSON.stringify(process.env.SANDCASTLE_ISSUE_NUMBER)}).`
-    );
-  }
-  return value;
-})();
+// Canonicalized once, at parse time: `0123` and `123` are the same issue, and
+// the branch name, the prompt, and the `Closes #N` reference below must all
+// use the same value, or the duplicate-PR guard in ready-issues.ts (which
+// checks `sandcastle/issue-123`) misses the branch.
+const issueNumber: string = canonicalIssueNumber(process.env.SANDCASTLE_ISSUE_NUMBER);
 
 const BASE = 'main';
 
