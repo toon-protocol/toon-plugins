@@ -148,6 +148,16 @@ test('collects the long flags each named command passes', () => {
   assert.deepEqual(namedFlags(text, 'toon-client'), [{ command: ['send'], flag: '--amount' }]);
 });
 
+test('collects bracketed optional flags, with a value, with `=`, and bare', () => {
+  const text = 'Run `toon message send <id> [--reply-to <id>] [--relay=<url>] [--json]`.';
+
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['message', 'send'], flag: '--reply-to' },
+    { command: ['message', 'send'], flag: '--relay' },
+    { command: ['message', 'send'], flag: '--json' },
+  ]);
+});
+
 test('a flag the lowest version lacks fails, and a global flag on the binary passes', async () => {
   const root = repo({
     'plugins/toon-client/skills/sending-with-toon-client/SKILL.md': sendingWithToonClient(
