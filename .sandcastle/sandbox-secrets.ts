@@ -98,14 +98,24 @@ export function readSandcastleEnv(repoDir: string = process.cwd()): Record<strin
  *
  * On Actions there is no `.sandcastle/.env`, so a missing SANDBOX_GH_TOKEN throws:
  * the run must not start with no token, and must never fall back to the one that
- * can push.
+ * can push. A missing CLAUDE_CODE_OAUTH_TOKEN throws the same way: without it the
+  * sandbox would start unauthenticated and claude-code would fail inside as
+   * Not logged in.
  */
 export function sandboxSecrets(
   host: Record<string, string | undefined> = process.env,
   envFile: Record<string, string> = readSandcastleEnv()
 ): Record<string, string> {
   const env: Record<string, string> = {};
-  if (host.CLAUDE_CODE_OAUTH_TOKEN) env.CLAUDE_CODE_OAUTH_TOKEN = host.CLAUDE_CODE_OAUTH_TOKEN;
+  if (host.CLAUDE_CODE_OAUTH_TOKEN) {
+        env.CLAUDE_CODE_OAUTH_TOKEN = host.CLAUDE_CODE_OAUTH_TOKEN;
+  } else if (host.GITHUB_ACTIONS === 'true') {
+        throw new Error(
+                'CLAUDE_CODE_OAUTH_TOKEN is not set. The sandbox needs a Claude credential ' +
+                  '(see agent-implement.yml); without it the sandbox starts unauthenticated ' +
+                  'and claude-code fails inside as Not logged in.'
+              );
+  }
   if (host.SANDBOX_GH_TOKEN) {
     env.GH_TOKEN = host.SANDBOX_GH_TOKEN;
   } else if (host.GITHUB_ACTIONS === 'true') {

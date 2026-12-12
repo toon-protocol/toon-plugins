@@ -30,6 +30,31 @@ test('on Actions, a run with no issues-only token does not start', () => {
   );
 });
 
+test('on Actions, a run with no Claude credential does not start', () => {
+    assert.throws(
+          () =>
+                  sandboxSecrets({
+                            GITHUB_ACTIONS: 'true',
+                            GH_TOKEN: 'host-token',
+                            SANDBOX_GH_TOKEN: 'issues-only-token',
+                  }),
+          /CLAUDE_CODE_OAUTH_TOKEN is not set/
+        );
+});
+
+test('on Actions, a blank Claude credential does not start an unauthed sandbox', () => {
+    assert.throws(
+          () =>
+                  sandboxSecrets({
+                            GITHUB_ACTIONS: 'true',
+                            CLAUDE_CODE_OAUTH_TOKEN: '',
+                            GH_TOKEN: 'host-token',
+                            SANDBOX_GH_TOKEN: 'issues-only-token',
+                  }),
+          /CLAUDE_CODE_OAUTH_TOKEN is not set/
+        );
+});
+
 test("off Actions, a blank GH_TOKEN line cannot let the shell's GH_TOKEN reach the container", () => {
   // What sandcastle resolves from `.sandcastle/.env` (GH_TOKEN= left blank) ...
   const host = { CLAUDE_CODE_OAUTH_TOKEN: 'claude-credential', GH_TOKEN: 'ghp_developer_token_that_can_push' };
