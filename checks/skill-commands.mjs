@@ -129,15 +129,29 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * leading `proot` with the options that still run a command in its guest rootfs
+ * (`-r DIR`, `-R DIR`, `-0`, `-b HOST:GUEST`, `--rootfs=DIR`, `--kill-on-exit`, and
+ * the rest below, with any variable assignments before it): `proot -R ~/rootfs
+ * toon up` runs `toon up`, as does plain `proot toon status`. PRoot takes a long
+ * option's value only glued on with `=`; a `proot` with an option that runs no
+ * command (`--help`, `--version`, `--about`, `--usage`), an unknown option, or a
+ * long value option written with a space instead of `=` (`--rootfs DIR`) is left
+ * as it is, so nothing after it is read as a command it runs.
  *
  * @param {string} line
  * @returns {string[]}
  */
 function shellCommands(line) {
-  return line
-    .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+  return line.split(/\|\||&&|\$\(|[|&;()]/).map((command) => {
+    // The shell prefixes come before `proot`, never after it: in
+    // `proot time toon …` the word after `proot` is the program it runs.
+    const rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+    return rest.replace(
+      /^(?:(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*proot\s+(?:--(?:root-id|kill-on-exit|link2symlink|sysvipc|ashmem-memfd)\s+|-[0L]\s+|--(?:rootfs|bind|mount|qemu|pwd|cwd|verbose|kernel-release|change-id)=(?:"[^"]*"|'[^']*'|\S+)\s+|-[rbmqwvkiRS](?:\s+|=)?(?:"[^"]*"|'[^']*'|\S+)\s+)*(?=\S))+/,
+      '',
+    );
+  });
 }
 
 /**

@@ -74,6 +74,31 @@ test('collects inline code spans and code-block lines that start with the binary
   assert.deepEqual(namedCommands(text, 'toon-client'), [['send']]);
 });
 
+test('a command run under proot is read, with its flags', () => {
+  const text = [
+    'Run `proot toon status --relay r`, or `proot -R ~/rootfs -b ~/work:/work -w /work toon up --bogus` in a guest rootfs.',
+    'As fake root: `proot --rootfs=~/rootfs --change-id=0:0 --kill-on-exit toon version --short`; with an assignment, `FOO=bar proot -0 -k 5.4.0-faked toon send --amount 5`.',
+    '',
+    '```',
+    'proot --help toon status --relay r',
+    'proot --version toon up --bogus',
+    'proot --about toon version --short',
+    'proot --bogus toon send --amount 5',
+    'proot --rootfs ~/rootfs toon status --relay r',
+    'proot --root-id=x toon up --bogus',
+    'proot time toon version --short',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['up'], ['version'], ['send']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['version'], flag: '--short' },
+    { command: ['send'], flag: '--amount' },
+  ]);
+});
+
 test('reads the lowest version of a range from a skill\'s frontmatter', () => {
   assert.equal(lowestVersion(skill('toon_cli', '>=0.3, <0.4'), 'toon_cli'), '0.3.0');
   assert.equal(lowestVersion(skill('toon-client', '>=5.0.2, <6'), 'toon-client'), '5.0.2');
