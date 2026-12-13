@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under fakeroot is read, with its flags', () => {
+  const text = [
+    'Run `fakeroot toon status --relay r`, or `fakeroot -u -i state toon up --bogus`.',
+    '```',
+    'fakeroot --lib lib.so --faked faked toon version --short',
+    'FOO=bar fakeroot -s state -- toon send --amount 5',
+    'fakeroot --help toon status',
+    'fakeroot --bogus toon status',
+    'fakeroot -i toon status',
+    'fakeroot time toon status',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['up'], ['version'], ['send']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['version'], flag: '--short' },
+    { command: ['send'], flag: '--amount' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 

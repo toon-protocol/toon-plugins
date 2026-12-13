@@ -129,15 +129,30 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * leading `fakeroot` with its options (with any variable assignments before it):
+ * `fakeroot -u -i state toon up` runs `toon up`, as does plain `fakeroot toon status`.
+ * The options that still run a command are `-l`/`--lib`, `--faked`, `-i`, `-s` and
+ * `-b`/`--fd-base`, each taking the next word as its value, and `-u`/`--unknown-is-real`;
+ * a `--` before the command ends the options, so `fakeroot -- toon status` runs
+ * `toon status` too. A `fakeroot` with an option that runs no command (`-h`, `--help`,
+ * `-v`, `--version`), an unknown option, or no command after its options (it runs a
+ * shell) is left as it is, so nothing after it is read as a command it runs: in
+ * `fakeroot -i toon status` the word `toon` is the load file and `status` is the command.
  *
  * @param {string} line
  * @returns {string[]}
  */
 function shellCommands(line) {
-  return line
-    .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+  return line.split(/\|\||&&|\$\(|[|&;()]/).map((command) => {
+    // The shell prefixes come before `fakeroot`, never after it: in
+    // `fakeroot time toon …` the word after `fakeroot` is the program it runs.
+    const rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+    return rest.replace(
+      /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:fakeroot\s+(?:(?:-(?:l|i|s|b)|--(?:lib|faked|fd-base))\s+(?:"[^"]*"|'[^']*'|(?!--)\S+)\s+|(?:-u|--unknown-is-real)\s+)*(?:--\s+)?)+(?=\S)/,
+      '',
+    );
+  });
 }
 
 /**
