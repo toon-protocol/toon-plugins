@@ -129,7 +129,11 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * leading `stdbuf` with its buffering modes (with any variable assignments before it):
+ * `stdbuf -oL toon up` runs `toon up`. A `stdbuf` with no mode, an unknown option, or a
+ * mode it does not accept (line buffering for input included) runs no command, so it is
+ * left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +141,14 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      command
+        .trimStart()
+        .replace(
+          /^(?:(?:do|then|else|time|!)\s+|(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*stdbuf\s+(?:(?:-(?:[oe](?:L|\d+(?:[KMGTPEZYRQ](?:iB|B)?|B)?)|i\d+(?:[KMGTPEZYRQ](?:iB|B)?|B)?)|--(?:output|error)(?:=(?:L|\d+(?:[KMGTPEZYRQ](?:iB|B)?|B)?)|\s+(?:L|\d+(?:[KMGTPEZYRQ](?:iB|B)?|B)?))|--input(?:=\d+(?:[KMGTPEZYRQ](?:iB|B)?|B)?|\s+\d+(?:[KMGTPEZYRQ](?:iB|B)?|B)?)|-[oe]\s+(?:L|\d+(?:[KMGTPEZYRQ](?:iB|B)?|B)?)|-i\s+\d+(?:[KMGTPEZYRQ](?:iB|B)?|B)?)\s+)+(?:--\s+)?(?![-+]))+/,
+          '',
+        ),
+    );
 }
 
 /**

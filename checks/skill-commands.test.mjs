@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under stdbuf is read, with its flags', () => {
+  const text = [
+    'Run `stdbuf -oL toon up --foreground` or `stdbuf -i0 -o0 -eL toon up --bogus`.',
+    '',
+    '```',
+    'stdbuf --output=L --error 1K toon down --force',
+    'HOME="$D" stdbuf -o L -- toon version --short',
+    'stdbuf toon up --bogus',
+    'stdbuf --bogus toon up --bogus',
+    'stdbuf -oX toon up --bogus',
+    'stdbuf -iL toon up --bogus',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['up'], ['up'], ['down'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['up'], flag: '--foreground' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['down'], flag: '--force' },
+    { command: ['version'], flag: '--short' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
