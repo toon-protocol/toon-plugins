@@ -459,3 +459,19 @@ test('fails with a clear message on a platform toon publishes no asset for', () 
   assert.throws(() => releasePlatform('darwin', 'x64'), /no release asset for macOS on x86_64/);
   assert.throws(() => releasePlatform('win32', 'x64'), /no release asset for win32/);
 });
+
+test('a flag-like word inside a quoted value is not a flag, but the flags around it are', () => {
+  const text = [
+    '```sh',
+    'toon message send <id> --content "use --bogus to confirm" --yes',
+    "toon message send <id> --content 'use --bogus now' --relay r",
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['message', 'send'], flag: '--content' },
+    { command: ['message', 'send'], flag: '--yes' },
+    { command: ['message', 'send'], flag: '--content' },
+    { command: ['message', 'send'], flag: '--relay' },
+  ]);
+});

@@ -78,10 +78,15 @@ export function namedCommands(text, binary) {
 export function namedFlags(text, binary) {
   return namedInvocations(text, binary).flatMap((rest) => {
     const command = commandPath(rest);
-    const flags = rest
-      .split(/\s+/)
-      .map((word) => word.match(/^(--[a-z][a-z0-9-]*)(?:=.*|[.,:]+)?$/)?.[1])
-      .filter((flag) => flag !== undefined && flag !== '--help');
+    const flags = [];
+    let quote = null;
+    for (const word of rest.split(/\s+/).filter(Boolean)) {
+      const insideQuote = quote !== null;
+      quote = quoteAfter(word, quote);
+      if (insideQuote) continue;
+      const flag = word.match(/^(--[a-z][a-z0-9-]*)(?:=.*|[.,:]+)?$/)?.[1];
+      if (flag !== undefined && flag !== '--help') flags.push(flag);
+    }
     return [...new Set(flags)].map((flag) => ({ command, flag }));
   });
 }
