@@ -302,6 +302,11 @@ test('a double-backtick span is one span, and a flag before a full stop or comma
   ]);
 });
 
+test('an escaped backslash at end of line does not continue the command', () => {
+  const text = ['```sh', 'toon send <to> \\\\', '  --max-fee 3', '```'].join('\n');
+  assert.deepEqual(namedFlags(text, 'toon'), []);
+});
+
 test('a flag on a line continued with a backslash is the command\'s', () => {
   const text = ['```sh', 'toon send <to> \\', '  --max-fee 3 \\', '  --relay r', '```'].join('\n');
 
