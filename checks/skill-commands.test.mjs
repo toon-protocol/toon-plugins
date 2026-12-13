@@ -459,3 +459,21 @@ test('fails with a clear message on a platform toon publishes no asset for', () 
   assert.throws(() => releasePlatform('darwin', 'x64'), /no release asset for macOS on x86_64/);
   assert.throws(() => releasePlatform('win32', 'x64'), /no release asset for win32/);
 });
+
+test('a command run under nohup is read, with its flags', () => {
+  const text = [
+    'Keep it running with `HOME=<dir> nohup toon up --foreground > <dir>/up.log 2>&1 &`.',
+    '',
+    '```sh',
+    'nohup toon up --bogus &',
+    'HOME="$D" nohup toon down --force',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['up'], ['up'], ['down']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['up'], flag: '--foreground' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['down'], flag: '--force' },
+  ]);
+});
