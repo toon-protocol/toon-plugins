@@ -267,7 +267,7 @@ the file from it, then derive the kind `30817` event yourself, as steps 2 and 3 
 a draft or on a title that differs from the current revision's, and adds the topics you give:
 
 ```
-set -e; f=<identifier>.md; relay=<ws-url>; topics='["<topic>"]'; renamed=no
+set -eo pipefail; f=<identifier>.md; relay=<ws-url>; topics='["<topic>"]'; renamed=no
 id=$(basename "$f" .md); title=$(head -n1 "$f" | sed -n 's/^# //p'); key=$(echo '{}' | nak event | jq -r .pubkey)
 [[ $id =~ ^[a-z0-9-]{1,64}$ ]] && [ -n "$title" ] && iconv -f UTF-8 -t UTF-8 "$f" >/dev/null \
   || { echo "refuse: the name, the '# ' title or the UTF-8 of $f"; exit 1; }
