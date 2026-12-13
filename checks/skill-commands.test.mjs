@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under flock is read, with its flags', () => {
+  const text = [
+    'Run `flock /tmp/toon.lock toon up --foreground` or `flock -n /tmp/toon.lock toon up --bogus`.',
+    '',
+    '```',
+    'flock --timeout=5 --conflict-exit-code=1 /run/toon.lock toon down --force',
+    'HOME="$D" flock -xn -w 5 "$HOME/.toon.lock" toon version --short',
+    'flock --bogus /tmp/toon.lock toon up --bogus',
+    'flock -z /tmp/toon.lock toon up --bogus',
+    "flock -c 'toon up --bogus' /tmp/toon.lock",
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['up'], ['up'], ['down'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['up'], flag: '--foreground' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['down'], flag: '--force' },
+    { command: ['version'], flag: '--short' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 

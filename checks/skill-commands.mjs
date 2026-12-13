@@ -129,7 +129,11 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * leading `flock` with its options and lock file (with any variable assignments before
+ * it): `flock -n /tmp/toon.lock toon up` runs `toon up`. A `flock` with an option it
+ * does not have, or in its `-c` command-string or bare-fd form, runs no command this
+ * way, so it is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +141,14 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      command
+        .trimStart()
+        .replace(
+          /^(?:(?:do|then|else|time|!)\s+|(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*flock\s+(?:(?:--shared|--exclusive|--unlock|--nonblock|--nb|--close|--no-fork|--verbose|--timeout(?:=\d+(?:\.\d+)?|\s+\d+(?:\.\d+)?)|--conflict-exit-code(?:=\d+|\s+\d+)|-[sxunoF]+|-[sxunoF]*[wE](?:\d+(?:\.\d+)?|\s+\d+(?:\.\d+)?)|--)\s+)*(?!\d+(?:\s|$))(?![-+])('[^']*'|"[^"]*"|\S+)\s+(?=\S))+/,
+          '',
+        ),
+    );
 }
 
 /**
