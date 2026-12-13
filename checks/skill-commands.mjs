@@ -129,15 +129,51 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `script` (with any variable assignments before it) is read through to the command it runs:
+ * `script -q -c 'toon status' typescript`, `script --command='toon status'` and the typescript
+ * file named before the options (`script typescript -c 'toon status'`, as getopt permutes
+ * them) run that quoted command in a shell, so the quoted text is read as a shell line of its
+ * own and what follows its closing quote (the typescript file, further options) is not part of
+ * it. Only that quoted form is read: `script -c toon status` runs `toon` alone, with `status`
+ * as the typescript file, and `script 'toon status'` names only a typescript file, so both
+ * are left as they are, as is a `script` with a word that is no known option or second file
+ * (`--help`, `--bogus`, two bare words) or no quoted command after its `-c`. An earlier `-c`
+ * is overridden by a later one, so only the last quoted command is read.
  *
  * @param {string} line
  * @returns {string[]}
  */
 function shellCommands(line) {
+  const value = '(?:"[^"]+"|\'[^\']+\'|<[^>\\s]+>|-(?=\\s)|(?![-])[^\\s\'"]+)';
+  const glued = '(?:"[^"]+"|\'[^\']+\'|[^\\s\'"]+)';
+  const earlier =
+    `(?:-[aefq]*c(?:\\s*${glued})|--command(?:=${glued}|\\s+${glued}))`;
+  const option =
+    `(?:-[aefq]+|-[aefq]*[IOBTmEo](?:${glued}|\\s+${value})` +
+    `|-[aefq]*t(?:"[^"]+"|'[^']+'|[^\\s'"]*)` +
+    '|--(?:append|return|flush|force|quiet)' +
+    `|--timing(?:=${glued})?` +
+    `|--(?:log-in|log-out|log-io|log-timing|logging-format|echo|output-limit)(?:=${glued}|\\s+${value})` +
+    `|${earlier})`;
+  const file = value;
+  const script = new RegExp(
+    '^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|\'[^\']*\'|\\S*)\\s+)*script\\s+' +
+      `(?:${option}\\s+)*(?:${file}\\s+(?:${option}\\s+)*)?` +
+      '(?:-[aefq]*c\\s*|--command(?:=|\\s+))([\'"])',
+  );
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .flatMap((command) => {
+      const rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      const match = rest.match(script);
+      if (match === null) return [rest];
+      const quoted = rest.slice(match[0].length);
+      const close = quoted.indexOf(match[1]);
+      // No closing quote in this segment means the quoted command held a shell operator
+      // the split above already cut at; its first command is still the one `script` runs.
+      return shellCommands(close === -1 ? quoted : quoted.slice(0, close));
+    });
 }
 
 /**
