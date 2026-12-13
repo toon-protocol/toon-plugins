@@ -129,15 +129,42 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `xvfb-run` (with any variable assignments before it) is read through to the command it runs
+ * in a virtual X server: `xvfb-run -a toon status` and `xvfb-run --server-num=99 -- toon up`
+ * run that command, so its name and flags are the skill's. Only the known command-running
+ * options are read through: the no-argument `--auto-servernum` and `--listen-tcp`, the value
+ * options (`--error-file`, `--auth-file`, `--server-num`, `--xauth-protocol`, `--server-args`)
+ * with their values (`--server-num 99`, `--server-num=99`, a quoted or `<placeholder>` value),
+ * and the short forms likewise (`-a`, `-l`, `-al`, and `-n 99`, `-n99`, `-an99`,
+ * `-s '-screen 0 1280x1024x24'`), then an optional `--`. An `xvfb-run` that runs no command is
+ * left as it is: `-h`/`--help` prints and exits, and an unknown option (`--bogus`, `-z`) is
+ * refused, as is a value option with nothing after it. The word a value option takes is its
+ * value even when it names the binary (`xvfb-run -e toon status` writes xauth errors to a file
+ * called `toon`), so it is never read as the command.
  *
  * @param {string} line
  * @returns {string[]}
  */
 function shellCommands(line) {
+  const value = '(?:\"[^\"]+\"|' + "'[^']+'" + '|<[^>\\s]+>|(?!--(?:\\s|$))\\S+)';
+  const option =
+    '(?:--(?:auto-servernum|listen-tcp)' +
+    '|--(?:error-file|auth-file|server-num|xauth-protocol|server-args)' +
+    `(?:=${value}|\\s+${value})` +
+    `|-(?:[al]+|[al]*[efnps](?:${value}|\\s+${value}))(?=\\s|$))`;
+  const xvfbRun = new RegExp(
+    '^(?:[A-Za-z_][A-Za-z0-9_]*=(?:\"[^\"]*\"|' + "'[^']*'" + '|\\S*)\\s+)*xvfb-run' +
+      `(?:\\s+${option})*(?:\\s+--)?\\s+`,
+  );
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      // A nested `xvfb-run` runs the inner one, so read through each in turn.
+      while (xvfbRun.test(rest)) rest = rest.replace(xvfbRun, '');
+      return rest;
+    });
 }
 
 /**
