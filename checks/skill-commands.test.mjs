@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under strace is read, with its flags', () => {
+  const text = [
+    'Run `strace -f -e trace=openat toon status --relay r`, or `strace -o trace.log toon up --bogus`.',
+    '```',
+    'FOO=bar strace --follow-forks --output=trace.log -- toon version --short',
+    'strace -s100 -qqq toon send --amount 5',
+    'strace -p 1234 toon status',
+    'strace --help toon status',
+    'strace --bogus toon status',
+    'strace -o toon status',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['up'], ['version'], ['send']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['version'], flag: '--short' },
+    { command: ['send'], flag: '--amount' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 

@@ -129,15 +129,52 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `strace` (with any variable assignments before it) is read through to the program it traces:
+ * `strace -f -e trace=openat toon status` and `strace -o trace.log -- toon up` run that
+ * program under the tracer, so its name and flags are the skill's. Only the known
+ * command-running options are read through: the no-argument long options (`--follow-forks`,
+ * `--summary-only`, `--seccomp-bpf`, ...), the ones whose value is optional and attached with
+ * `=` (`--quiet`, `--quiet=all`, `--daemonize=pgroup`, `--relative-timestamps=ns`, ...), and
+ * the value options (`--output`, `--trace`, `--env`, `--user`, ...) with their values
+ * (`--output trace.log`, `--output=trace.log`, a quoted or `<placeholder>` value), and the
+ * short forms likewise (`-f`, `-ff`, `-tt`, `-yy`, `-qqq`, and `-o trace.log`, `-s100`,
+ * `-etrace=openat`, `-fqe trace=openat`), then an optional `--`. A `strace` that runs no new
+ * command is left as it is: `-h`/`--help` and `-V`/`--version` print and exit, `-p`/`--attach`
+ * traces a process that is already running, and an unknown option (`--bogus`, `-g`) is
+ * refused, as is a value option with nothing after it. The word a value option takes is its
+ * value even when it names the binary (`strace -o toon status` writes the trace to a file
+ * called `toon`), so it is never read as the program.
  *
  * @param {string} line
  * @returns {string[]}
  */
 function shellCommands(line) {
+  const value = '(?:\"[^\"]+\"|' + "'[^']+'" + '|<[^>\\s]+>|(?!--(?:\\s|$))\\S+)';
+  const option =
+    '(?:--(?:env|user|argv0|detach-on|interruptible|trace-fds|trace-path|trace|signal|status' +
+    '|columns|abbrev|verbose|raw|read|write|kvm|stack-trace-frame-limit|output|string-limit' +
+    '|const-print-style|decode-pids|summary-syscall-overhead|summary-sort-by|summary-columns' +
+    '|syscall-limit|inject|fault)' +
+    `(?:=${value}|\\s+${value})` +
+    '|--(?:daemonize|stack-trace|quiet|relative-timestamps|absolute-timestamps|syscall-times' +
+    `|strings-in-hex|decode-fds|tips)(?:=${value})?` +
+    '|--(?:follow-forks|kill-on-exit|successful-only|failed-only|instruction-pointer' +
+    '|syscall-number|output-append-mode|output-separately|no-abbrev|summary-only|summary' +
+    '|summary-wall-clock|debug|seccomp-bpf)' +
+    `|-(?:[ACcdfiknqrtTvwxyzZDY]+|[ACcdfiknqrtTvwxyzZDY]*[IbeaosXOSPUEu](?:${value}|\\s+${value})?)(?=\\s|$))`;
+  const strace = new RegExp(
+    '^(?:[A-Za-z_][A-Za-z0-9_]*=(?:\"[^\"]*\"|' + "'[^']*'" + '|\\S*)\\s+)*strace' +
+      `(?:\\s+${option})*(?:\\s+--)?\\s+`,
+  );
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      // A nested `strace` traces the inner one, so read through each in turn.
+      while (strace.test(rest)) rest = rest.replace(strace, '');
+      return rest;
+    });
 }
 
 /**
