@@ -129,15 +129,39 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * leading `unshare` with its options (with any variable assignments before it):
+ * `unshare -r -n toon up` runs `toon up`, as does plain `unshare toon status`.
+ * The options that still run a command are the namespace flags `-m`/`--mount`,
+ * `-u`/`--uts`, `-i`/`--ipc`, `-n`/`--net`, `-p`/`--pid`, `-U`/`--user`,
+ * `-C`/`--cgroup` and `-T`/`--time` (each also as `--mount=<file>` and the like),
+ * `-f`/`--fork`, `-r`/`--map-root-user`, `-c`/`--map-current-user`, `--map-auto`,
+ * `--kill-child` and `--mount-proc` (each also with an `=<value>`), `--keep-caps`,
+ * and the options taking a value, as the next word or after `=` for a long option:
+ * `-S`/`--setuid`, `-G`/`--setgid`, `-R`/`--root`, `-w`/`--wd`, `--map-user`,
+ * `--map-group`, `--map-users`, `--map-groups`, `--propagation`, `--setgroups`,
+ * `--monotonic` and `--boottime`; a `--` before the command ends the options, so
+ * `unshare -- toon status` runs `toon status` too. An `unshare` with an option that
+ * runs no command (`-h`, `--help`, `-V`, `--version`), an unknown option, or no
+ * command after its options (it runs a shell) is left as it is, so nothing after it
+ * is read as a command it runs: in `unshare --propagation toon status` the word
+ * `toon` is the propagation value and `status` is the command. An optional value is
+ * only taken after `=`, so in `unshare --mount-proc toon status` the word `toon`
+ * is the command, not a mount point.
  *
  * @param {string} line
  * @returns {string[]}
  */
 function shellCommands(line) {
-  return line
-    .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+  return line.split(/\|\||&&|\$\(|[|&;()]/).map((command) => {
+    // The shell prefixes come before `unshare`, never after it: in
+    // `unshare time toon …` the word after `unshare` is the program it runs.
+    const rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+    return rest.replace(
+      /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:unshare\s+(?:(?:-(?:S|G|R|w)|--(?:setuid|setgid|root|wd|map-users|map-groups|map-user|map-group|propagation|setgroups|monotonic|boottime))\s+(?:"[^"]*"|'[^']*'|(?!--)\S+)\s+|--(?:mount-proc|kill-child|mount|uts|ipc|net|pid|user|cgroup|time|setuid|setgid|root|wd|map-users|map-groups|map-user|map-group|propagation|setgroups|monotonic|boottime)=(?:"[^"]*"|'[^']*'|\S+)\s+|(?:-(?:m|u|i|n|p|U|C|T|f|r|c)|--(?:mount-proc|kill-child|mount|uts|ipc|net|pid|user|cgroup|time|fork|map-root-user|map-current-user|map-auto|keep-caps))\s+)*(?:--\s+)?)+(?=\S)/,
+      '',
+    );
+  });
 }
 
 /**

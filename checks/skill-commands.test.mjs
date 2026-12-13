@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under unshare is read, with its flags', () => {
+  const text = [
+    'Run `unshare toon status --relay r`, or `unshare -r -n toon up --bogus`.',
+    '```',
+    'unshare --propagation private --mount-proc=/proc toon version --short',
+    'FOO=bar unshare -S 0 -G 0 -- toon send --amount 5',
+    'unshare --help toon status',
+    'unshare --bogus toon status',
+    'unshare --propagation toon status',
+    'unshare time toon status',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['up'], ['version'], ['send']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['version'], flag: '--short' },
+    { command: ['send'], flag: '--amount' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
