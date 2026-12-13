@@ -285,6 +285,32 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under watch is read, with its flags', () => {
+  const text = [
+    'Run `watch -n 5 toon status --relay r` or `watch toon up --bogus`.',
+    '',
+    '```',
+    'watch -btn1 toon up --foreground',
+    'HOME="$D" watch --interval=2.5 --differences=permanent toon version --short',
+    'watch -d toon status --json',
+    'watch --bogus toon up --bogus',
+    'watch -z toon up --bogus',
+    'watch -n toon up --bogus',
+    'watch --help toon up --bogus',
+    'watch echo toon up --bogus',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['up'], ['up'], ['version'], ['status']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['up'], flag: '--foreground' },
+    { command: ['version'], flag: '--short' },
+    { command: ['status'], flag: '--json' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 

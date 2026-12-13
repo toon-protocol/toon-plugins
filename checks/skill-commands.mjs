@@ -129,7 +129,14 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * leading `watch` with its options (with any variable assignments before it):
+ * `watch -n 5 toon status` runs `toon status` every five seconds, as does `watch toon up`.
+ * A `watch` with an option it does not have, a value its option does not allow
+ * (`watch -n 1s …`, `watch -n=1 …`), a missing value (`watch -n toon …`, where `toon`
+ * would be read as the interval), or `-h`/`--help`/`-v`/`--version`, which print and
+ * run nothing, is left as it is. `-d`/`--differences` takes its optional value attached
+ * only, so the word after a bare `-d` is the command.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +144,14 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      command
+        .trimStart()
+        .replace(
+          /^(?:(?:do|then|else|time|!)\s+|(?:[A-Za-z_][A-Za-z0-9_]*=(?:\"[^\"]*\"|'[^']*'|\S*)\s+)*watch\s+(?:(?:--(?:beep|color|no-color|errexit|chgexit|precise|no-rerun|no-title|no-wrap|exec)|--differences(?:=\S*)?|--(?:interval|equexit)(?:=[+-]?(?:\d+(?:\.\d*)?|\.\d+)|\s+[+-]?(?:\d+(?:\.\d*)?|\.\d+))|-[bcCegprtwx]*d\S*|-[bcCegprtwx]*[nq](?:[+-]?(?:\d+(?:\.\d*)?|\.\d+)|\s+[+-]?(?:\d+(?:\.\d*)?|\.\d+))|-[bcCegprtwx]+)\s+)*(?:--\s+)?(?=\S))+/,
+          '',
+        ),
+    );
 }
 
 /**
