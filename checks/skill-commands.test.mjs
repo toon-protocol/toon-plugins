@@ -81,6 +81,11 @@ test('reads the lowest version of a range from a skill\'s frontmatter', () => {
   assert.throws(() => lowestVersion(skill('toon_cli', '>=0.3'), 'toon-client'), /no `toon-client` key/);
 });
 
+test('a SKILL.md with CRLF line endings still reads its frontmatter range', () => {
+  const crlf = skill('toon_cli', '>=0.3, <0.4').replaceAll('\n', '\r\n');
+  assert.equal(lowestVersion(crlf, 'toon_cli'), '0.3.0');
+});
+
 test('a toon-cli skill naming a command the lowest toon_cli lacks fails', async () => {
   const root = repo({
     'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md': sendingWithToonCli(
