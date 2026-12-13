@@ -129,7 +129,13 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * leading `prlimit` with its options (with any variable assignments before it):
+ * `prlimit --nofile=1024 toon status` runs `toon status` under that limit, as does
+ * `prlimit toon up`. A `prlimit` with an option it does not have, a limit it cannot parse
+ * (`prlimit --nofile=abc …`, `prlimit --nofile= …`), `-p`/`--pid` (which prlimit refuses
+ * together with a command), or a mode that runs no command (`-h`/`--help`,
+ * `-V`/`--version`) is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +143,14 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      command
+        .trimStart()
+        .replace(
+          /^(?:(?:do|then|else|time|!)\s+|(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*prlimit\s+(?:(?:--(?:verbose|raw|noheadings)|--output(?:=|\s+)[A-Za-z]+(?:,[A-Za-z]+)*|-o(?:[A-Za-z]+(?:,[A-Za-z]+)*|\s+[A-Za-z]+(?:,[A-Za-z]+)*)|--(?:core|data|nice|fsize|sigpending|memlock|rss|nofile|msgqueue|rtprio|stack|cpu|nproc|as|locks|rttime)(?:=(?:(?:unlimited|\d+(?:\.\d+)?(?:[KMGTPE](?:i?B)?|B)?)(?::(?:unlimited|\d+(?:\.\d+)?(?:[KMGTPE](?:i?B)?|B)?)?)?|:(?:unlimited|\d+(?:\.\d+)?(?:[KMGTPE](?:i?B)?|B)?)))?|-[cdefilmnqrstuvxy](?:=?(?:(?:unlimited|\d+(?:\.\d+)?(?:[KMGTPE](?:i?B)?|B)?)(?::(?:unlimited|\d+(?:\.\d+)?(?:[KMGTPE](?:i?B)?|B)?)?)?|:(?:unlimited|\d+(?:\.\d+)?(?:[KMGTPE](?:i?B)?|B)?)))?)\s+)*(?:--\s+)?(?=\S))+/,
+          '',
+        ),
+    );
 }
 
 /**

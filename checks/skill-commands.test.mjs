@@ -285,6 +285,32 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under prlimit is read, with its flags', () => {
+  const text = [
+    'Run `prlimit --nofile=1024 toon status --relay r` or `prlimit toon up --bogus`.',
+    '',
+    '```',
+    'prlimit -n1024 -t5 toon version --short',
+    'FOO=bar prlimit --cpu=5:10 --verbose toon up --foreground',
+    'prlimit -- toon status --json',
+    'prlimit --bogus toon up --bogus',
+    'prlimit -z toon up --bogus',
+    'prlimit --pid=1 toon up --bogus',
+    'prlimit --nofile=abc toon up --bogus',
+    'prlimit echo toon up --bogus',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['up'], ['version'], ['up'], ['status']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['version'], flag: '--short' },
+    { command: ['up'], flag: '--foreground' },
+    { command: ['status'], flag: '--json' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
