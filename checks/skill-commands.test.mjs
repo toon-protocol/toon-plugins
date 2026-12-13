@@ -285,6 +285,33 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under chrt is read, with its flags', () => {
+  const text = [
+    'Run `chrt -f 10 toon up --foreground` or `chrt 10 toon up --bogus`.',
+    '',
+    '```',
+    'chrt --rr 99 toon down --force',
+    'HOME="$D" chrt -b 0 toon version --short',
+    'chrt -d -T 1000000 -P10000000 0 toon up --bogus',
+    'chrt --bogus 10 toon up --bogus',
+    'chrt -z 10 toon up --bogus',
+    'chrt -p 10 1234',
+    'chrt -f 0 toon up --bogus',
+    'chrt -o 10 toon up --bogus',
+    'chrt 0 toon up --bogus',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['up'], ['up'], ['down'], ['version'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['up'], flag: '--foreground' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['down'], flag: '--force' },
+    { command: ['version'], flag: '--short' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 

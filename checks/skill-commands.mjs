@@ -129,7 +129,12 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * leading `chrt` with its scheduling policy and priority (with any variable assignments
+ * before it): `chrt -f 10 toon up` runs `toon up`, as does `chrt 10 toon up` (the default
+ * policy is SCHED_RR). A `chrt` with an option it does not have, a priority its policy does
+ * not allow (`chrt -f 0 …`, `chrt -o 10 …`, a bare `chrt 0 …`), or in its `-p`/`--pid` or
+ * `-m`/`--max` form, runs no command this way, so it is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +142,14 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      command
+        .trimStart()
+        .replace(
+          /^(?:(?:do|then|else|time|!)\s+|(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|\'[^\']*\'|\S*)\s+)*chrt\s+(?:(?:(?:(?:--verbose|--reset-on-fork|-[vR]+)|(?:--fifo|--rr|-[vR]*[fr][vR]*))\s+)*(?:--\s+)?[1-9]\d?\s+|(?:(?:--verbose|--reset-on-fork|-[vR]+)\s+)*(?:--deadline|-[vR]*d[vR]*)(?:\s+(?:(?:--verbose|--reset-on-fork|-[vR]+)|(?:--other|--batch|--idle|-[vR]*[boi][vR]*)|(?:--deadline|-[vR]*d[vR]*)|(?:--sched-(?:runtime|period|deadline)(?:=\d+|\s+\d+)|-[vR]*[TPD](?:\d+|\s+\d+))))*\s+(?:--\s+)?0\s+|(?:(?:--verbose|--reset-on-fork|-[vR]+)\s+)*(?:--other|--batch|--idle|-[vR]*[boi][vR]*)(?:\s+(?:(?:--verbose|--reset-on-fork|-[vR]+)|(?:--other|--batch|--idle|-[vR]*[boi][vR]*)))*\s+(?:--\s+)?0\s+)(?![-+])(?=\S))+/,
+          '',
+        ),
+    );
 }
 
 /**
