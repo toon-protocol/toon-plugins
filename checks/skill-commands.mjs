@@ -129,7 +129,15 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * leading `sudo` with its options (with any variable assignments before it, or after it
+ * among its options, as sudo itself reads them): `sudo -u root toon status` runs
+ * `toon status` as root, as does `sudo toon up`. A `sudo` with an option it does not
+ * have, a missing value (`sudo -u toon up`, where `toon` would be read as the user), a
+ * value its option does not allow (`sudo -C 2 …`, `sudo -T 5x …`, `sudo --user= …`), or
+ * a mode that runs no command (`-l`/`--list`, `-v`/`--validate`, `-e`/`--edit`,
+ * `-K`/`--remove-timestamp`, `-V`/`--version`, `-h`/`--help`, and `-h`/`--host`, which
+ * sudo only allows when listing) is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +145,14 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      command
+        .trimStart()
+        .replace(
+          /^(?:(?:do|then|else|time|!)\s+|(?:[A-Za-z_][A-Za-z0-9_]*=(?:\"[^\"]*\"|'[^']*'|\S*)\s+)*sudo\s+(?:(?:--(?:askpass|background|bell|login|non-interactive|no-update|preserve-groups|reset-timestamp|set-home|shell|stdin)|--preserve-env(?:=\S+)?|--(?:chdir|chroot|group|prompt|role|type|user)(?:=\S+|\s+\S+)|--close-from(?:=\+?(?:0*[3-9]|0*[1-9]\d+)|\s+\+?(?:0*[3-9]|0*[1-9]\d+))|--command-timeout(?:=\+?\d+[smhd]?|\s+\+?\d+[smhd]?)|-[ABbEHiknNPSs]*[DgprRtu](?:\S+|\s+\S+)|-[ABbEHiknNPSs]*C(?:\+?(?:0*[3-9]|0*[1-9]\d+)|\s+\+?(?:0*[3-9]|0*[1-9]\d+))|-[ABbEHiknNPSs]*T(?:\+?\d+[smhd]?|\s+\+?\d+[smhd]?)|-[ABbEHiknNPSs]+|[A-Za-z_][A-Za-z0-9_]*=(?:\"[^\"]*\"|'[^']*'|\S*))\s+)*(?:--\s+)?(?=\S))+/,
+          '',
+        ),
+    );
 }
 
 /**
