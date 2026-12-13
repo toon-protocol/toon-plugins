@@ -129,7 +129,13 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * leading `pkexec` with the options that still run a program directly (`--keep-cwd`,
+ * `--disable-internal-agent`, and `--user username` or `--user=username`, with any
+ * variable assignments before it): `pkexec --user svc -- toon status` runs `toon status`
+ * as `svc`, as does plain `pkexec toon up` (as root). A `pkexec` with an option that
+ * runs no program (`--version`, `--help`) or an unknown option is left as it is, so
+ * nothing after it is read as a program it runs.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +143,14 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      command
+        .trimStart()
+        .replace(
+          /^(?:(?:do|then|else|time|!)\s+|(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*pkexec\s+(?:--(?:keep-cwd|disable-internal-agent)\s+|--user(?:=[A-Za-z0-9_.][A-Za-z0-9_.@-]*|\s+[A-Za-z0-9_.][A-Za-z0-9_.@-]*)\s+)*(?:--\s+)?(?=\S))+/,
+          '',
+        ),
+    );
 }
 
 /**

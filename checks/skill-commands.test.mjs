@@ -74,6 +74,28 @@ test('collects inline code spans and code-block lines that start with the binary
   assert.deepEqual(namedCommands(text, 'toon-client'), [['send']]);
 });
 
+test('a command run under pkexec is read, with its flags', () => {
+  const text = [
+    'Run `pkexec toon status --relay r` as root, or `pkexec --user svc -- toon up --bogus` as svc.',
+    'Keeping the directory: `pkexec --keep-cwd --disable-internal-agent toon version --short`; with an assignment, `FOO=bar pkexec --user=svc toon up --foreground`.',
+    '',
+    '```',
+    'pkexec --version toon status --relay r',
+    'pkexec --help toon up --bogus',
+    'pkexec --bogus toon version --short',
+    'pkexec -u svc toon up --foreground',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['up'], ['version'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['version'], flag: '--short' },
+    { command: ['up'], flag: '--foreground' },
+  ]);
+});
+
 test('reads the lowest version of a range from a skill\'s frontmatter', () => {
   assert.equal(lowestVersion(skill('toon_cli', '>=0.3, <0.4'), 'toon_cli'), '0.3.0');
   assert.equal(lowestVersion(skill('toon-client', '>=5.0.2, <6'), 'toon-client'), '5.0.2');
