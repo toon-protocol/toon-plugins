@@ -285,6 +285,30 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under runuser is read, with its flags', () => {
+  const text = [
+    'Run `runuser -u svc -- toon status --relay r` or `runuser -u svc toon up --bogus`.',
+    '',
+    '```',
+    'runuser --user=svc -m -g ops -w PATH,HOME toon version --short',
+    'FOO=bar runuser -mpP -usvc toon up --foreground',
+    'runuser toon up --bogus',
+    'runuser -m toon up --bogus',
+    'runuser -l -u svc toon up --bogus',
+    'runuser --bogus -u svc toon up --bogus',
+    'runuser -u svc --help toon up --bogus',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['up'], ['version'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['version'], flag: '--short' },
+    { command: ['up'], flag: '--foreground' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 

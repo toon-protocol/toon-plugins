@@ -129,7 +129,15 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * leading `runuser` with a `-u`/`--user` option (with any variable assignments before it):
+ * `runuser -u svc -- toon status` runs `toon status` as `svc`, as does
+ * `runuser -m -u svc toon up`. Without `-u`, `runuser` falls back to `su` semantics and
+ * the next word is a user whose shell runs, not a command, so `runuser toon up` and
+ * `runuser -m toon up` are left as they are, as is a `runuser` with an option it does
+ * not have, one mutually exclusive with `-u` (`-l`/`-`/`-c`/`-s`/`-f`, `--login`,
+ * `--command`, `--shell`, `--fast`, `--session-command`), or a mode that runs no
+ * command (`-h`/`--help`, `-V`/`--version`).
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +145,14 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      command
+        .trimStart()
+        .replace(
+          /^(?:(?:do|then|else|time|!)\s+|(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*runuser\s+(?:(?:--(?:preserve-environment|pty)|--(?:group|supp-group)(?:=|\s+)[A-Za-z0-9_.][A-Za-z0-9_.@-]*|--whitelist-environment(?:=[\w,-]*|\s+[\w,][\w,-]*)|-(?:[mpP]+(?:[gG](?:[A-Za-z0-9_.][A-Za-z0-9_.@-]*|\s+[A-Za-z0-9_.][A-Za-z0-9_.@-]*)|w(?:=[\w,-]*|[\w,-]+|\s+[\w,][\w,-]*))?|[gG](?:[A-Za-z0-9_.][A-Za-z0-9_.@-]*|\s+[A-Za-z0-9_.][A-Za-z0-9_.@-]*)|w(?:=[\w,-]*|[\w,-]+|\s+[\w,][\w,-]*)))\s+)*(?:--user(?:=|\s+)[A-Za-z0-9_.][A-Za-z0-9_.@-]*|-(?:[mpP]*u(?:[A-Za-z0-9_.][A-Za-z0-9_.@-]*|\s+[A-Za-z0-9_.][A-Za-z0-9_.@-]*)))\s+(?:(?:--(?:preserve-environment|pty)|--(?:user|group|supp-group)(?:=|\s+)[A-Za-z0-9_.][A-Za-z0-9_.@-]*|--whitelist-environment(?:=[\w,-]*|\s+[\w,][\w,-]*)|-(?:[mpP]+(?:[ugG](?:[A-Za-z0-9_.][A-Za-z0-9_.@-]*|\s+[A-Za-z0-9_.][A-Za-z0-9_.@-]*)|w(?:=[\w,-]*|[\w,-]+|\s+[\w,][\w,-]*))?|[ugG](?:[A-Za-z0-9_.][A-Za-z0-9_.@-]*|\s+[A-Za-z0-9_.][A-Za-z0-9_.@-]*)|w(?:=[\w,-]*|[\w,-]+|\s+[\w,][\w,-]*)))\s+)*(?:--\s+)?(?=\S))+/,
+          '',
+        ),
+    );
 }
 
 /**
