@@ -165,15 +165,18 @@ def bits(d, f, t):
     if f == 8 and b: out.append(a << (t - b) & (1 << t) - 1)
     return out
 def encode(h):
-    d = bits(bytes.fromhex(h), 8, 5)
+    b = bytes.fromhex(h)
+    assert len(b) == 32, "not a 64-hex key"
+    d = bits(b, 8, 5)
     m = polymod(hrpx("npub") + d + [0] * 6) ^ 1
     return "npub1" + "".join(C[x] for x in d + [m >> 5 * (5 - i) & 31 for i in range(6)])
 def decode(n):
+    assert n == n.lower() or n == n.upper(), "not a valid npub"
     hrp, _, s = n.lower().rpartition("1"); d = [C.index(x) for x in s]
-    assert hrp == "npub" and polymod(hrpx(hrp) + d) == 1, "not a valid npub"
-    return bytes(bits(d[:-6], 5, 8)[:32]).hex()
+    assert hrp == "npub" and len(d) == 58 and polymod(hrpx(hrp) + d) == 1, "not a valid npub"
+    return bytes(bits(d[:-6], 5, 8)).hex()
 a = sys.argv[1]
-print(decode(a) if a.startswith("npub1") else encode(a))
+print(decode(a) if a.lower().startswith("npub1") else encode(a))
 ```
 
 ```
@@ -181,7 +184,8 @@ python3 npub.py <64-hex key>       # npub1…
 python3 npub.py npub1…             # the key in hex
 ```
 
-It refuses an npub whose checksum is wrong. Check it once on NIP-19's own example: the key
+It refuses an npub whose checksum is wrong, and a key that is not 32 bytes. Check it
+once on NIP-19's own example: the key
 `7e7e9c42a91bfef19fa929e5fda1b72e0ebc1a4c1141673e2794234d86addf4e` is
 `npub10elfcs4fr0l0r8af98jlmgdh9c8tcxjvz9qkw038js35mp4dma8qzvjptg`.
 
