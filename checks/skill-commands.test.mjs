@@ -74,6 +74,32 @@ test('collects inline code spans and code-block lines that start with the binary
   assert.deepEqual(namedCommands(text, 'toon-client'), [['send']]);
 });
 
+test('a command run under firejail is read, with its flags', () => {
+  const text = [
+    'Run `firejail toon status --relay r`, or `firejail --noprofile --net=none --whitelist=~/work toon up --bogus` in a sandbox.',
+    'With a profile: `firejail --profile=/etc/firejail/toon.profile --private --caps.drop=all -- toon version --short`; with an assignment, `FOO=bar firejail --env=BAZ=qux --seccomp toon send --amount 5`.',
+    '',
+    '```',
+    'firejail --help toon status --relay r',
+    'firejail --version toon up --bogus',
+    'firejail --list toon version --short',
+    'firejail --appimage toon send --amount 5',
+    'firejail --bogus toon status --relay r',
+    'firejail --profile /etc/firejail/toon.profile toon up --foreground',
+    'firejail --noprofile=x toon version --short',
+    'firejail time toon up --bogus',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['up'], ['version'], ['send']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['version'], flag: '--short' },
+    { command: ['send'], flag: '--amount' },
+  ]);
+});
+
 test('reads the lowest version of a range from a skill\'s frontmatter', () => {
   assert.equal(lowestVersion(skill('toon_cli', '>=0.3, <0.4'), 'toon_cli'), '0.3.0');
   assert.equal(lowestVersion(skill('toon-client', '>=5.0.2, <6'), 'toon-client'), '5.0.2');

@@ -129,15 +129,30 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * leading `firejail` with the options that still run a command in its sandbox
+ * (`--noprofile`, `--private`, `--net=none`, `--whitelist=DIR`, `--profile=FILE`, and
+ * the rest below, with any variable assignments before it): `firejail --noprofile
+ * --net=none toon up` runs `toon up`, as does plain `firejail toon status`. Firejail
+ * takes an option's value only glued on with `=`; a `firejail` with an option that runs
+ * no command here (`--help`, `--version`, `--list`, `--appimage`, whose next word is an
+ * AppImage file), an unknown option, or a value option written with a space instead of
+ * `=` (`--profile FILE`) is left as it is, so nothing after it is read as a command it
+ * runs.
  *
  * @param {string} line
  * @returns {string[]}
  */
 function shellCommands(line) {
-  return line
-    .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+  return line.split(/\|\||&&|\$\(|[|&;()]/).map((command) => {
+    // The shell prefixes come before `firejail`, never after it: in
+    // `firejail time toon …` the word after `firejail` is the program it runs.
+    const rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+    return rest.replace(
+      /^(?:(?:[A-Za-z_][A-Za-z0-9_]*=(?:\"[^\"]*\"|'[^']*'|\S*)\s+)*firejail\s+(?:--(?:allow-bwrap|allow-debuggers|allusers|caps|dbus-system\.filter|dbus-user\.filter|deterministic-exit-code|deterministic-shutdown|disable-mnt|ipc-namespace|keep-config-pulse|keep-dev-ntsync|keep-dev-shm|keep-dev-tpm|keep-shell-rc|keep-var-tmp|landlock\.enforce|machine-id|memory-deny-write-execute|nodbus|nodvd|nogroups|noinput|nonewprivs|noprofile|noroot|nosound|notv|novideo|private-cache|private-dev|private-tmp|quiet|seccomp\.block-secondary|trace|tracelog|writable-etc|writable-run-user|writable-var|writable-var-log)\s+|--(?:apparmor|build|private|private-cwd|private-etc|seccomp|x11)(?:=(?:"[^"]*"|'[^']*'|\S+))?\s+|--(?:bind|blacklist|caps\.drop|caps\.keep|chroot|cpu|dbus-log|dbus-system|dbus-system\.own|dbus-system\.talk|dbus-user|dbus-user\.own|dbus-user\.talk|defaultgw|dns|env|gid|groups|hostname|hosts-file|ignore|interface|ip|ip6|join|join-filesystem|join-network|join-or-start|keep-fd|landlock\.fs\.execute|landlock\.fs\.makeipc|landlock\.fs\.makedev|landlock\.fs\.read|landlock\.fs\.write|mac|mkdir|mkfile|mtu|name|net|netfilter|netmask|netns|nice|noexec|output|output-stderr|private-bin|private-opt|private-srv|profile|profile-path|protocol|read-only|read-write|restrict-namespaces|rlimit-as|rlimit-cpu|rlimit-fsize|rlimit-nofile|rlimit-nproc|rlimit-sigpending|rmenv|seccomp\.drop|seccomp\.keep|seccomp-error-action|shell|timeout|tmpfs|uid|veth-name|whitelist|xephyr-extra-params|xephyr-screen)=(?:"[^"]*"|'[^']*'|\S+)\s+)*(?:--\s+)?(?=\S))+/,
+      '',
+    );
+  });
 }
 
 /**
