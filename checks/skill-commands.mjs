@@ -129,15 +129,28 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * leading `bwrap` with the options that still run a command in its sandbox
+ * (`--unshare-all`, `--ro-bind SRC DEST`, `--setenv VAR VALUE`, `--chdir DIR`, and the
+ * rest below, with any variable assignments before it): `bwrap --ro-bind / / --dev /dev
+ * toon up` runs `toon up`, as does plain `bwrap toon status`. A `bwrap` with an option
+ * that runs no command here (`--help`, `--version`, `--args`, whose options arrive on a
+ * file descriptor this check cannot read) or an unknown option is left as it is, so
+ * nothing after it is read as a command it runs.
  *
  * @param {string} line
  * @returns {string[]}
  */
 function shellCommands(line) {
-  return line
-    .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+  return line.split(/\|\||&&|\$\(|[|&;()]/).map((command) => {
+    // The shell prefixes come before `bwrap`, never after it: in
+    // `bwrap time toon …` the word after `bwrap` is the program it runs.
+    const rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+    return rest.replace(
+      /^(?:(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*bwrap\s+(?:--(?:unshare-all|share-net|unshare-user|unshare-user-try|unshare-ipc|unshare-pid|unshare-net|unshare-uts|unshare-cgroup|unshare-cgroup-try|disable-userns|assert-userns-disabled|clearenv|new-session|die-with-parent|as-pid-1)\s+|--(?:argv0|userns|userns2|pidns|uid|gid|hostname|chdir|unsetenv|lock-file|sync-fd|remount-ro|exec-label|file-label|proc|dev|tmpfs|mqueue|dir|seccomp|add-seccomp-fd|block-fd|userns-block-fd|info-fd|json-status-fd|cap-add|cap-drop|perms|size)\s+\S+\s+|--(?:setenv|bind|bind-try|dev-bind|dev-bind-try|ro-bind|ro-bind-try|bind-fd|ro-bind-fd|file|bind-data|ro-bind-data|symlink|chmod)\s+\S+\s+\S+\s+)*(?:--\s+)?(?=\S))+/,
+      '',
+    );
+  });
 }
 
 /**

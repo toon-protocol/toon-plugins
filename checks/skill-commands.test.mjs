@@ -74,6 +74,30 @@ test('collects inline code spans and code-block lines that start with the binary
   assert.deepEqual(namedCommands(text, 'toon-client'), [['send']]);
 });
 
+test('a command run under bwrap is read, with its flags', () => {
+  const text = [
+    'Run `bwrap toon status --relay r`, or `bwrap --unshare-all --share-net --ro-bind / / --dev /dev toon up --bogus` in a sandbox.',
+    'With env: `bwrap --setenv FOO bar --chdir /tmp -- toon version --short`; with an assignment, `FOO=bar bwrap --tmpfs /tmp toon send --amount 5`.',
+    '',
+    '```',
+    'bwrap --help toon status --relay r',
+    'bwrap --version toon up --bogus',
+    'bwrap --args 3 toon version --short',
+    'bwrap --bogus toon status --relay r',
+    'bwrap --chdir=/tmp toon up --foreground',
+    'bwrap time toon up --bogus',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['up'], ['version'], ['send']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['version'], flag: '--short' },
+    { command: ['send'], flag: '--amount' },
+  ]);
+});
+
 test('reads the lowest version of a range from a skill\'s frontmatter', () => {
   assert.equal(lowestVersion(skill('toon_cli', '>=0.3, <0.4'), 'toon_cli'), '0.3.0');
   assert.equal(lowestVersion(skill('toon-client', '>=5.0.2, <6'), 'toon-client'), '5.0.2');
