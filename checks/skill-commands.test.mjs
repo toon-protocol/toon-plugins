@@ -74,6 +74,30 @@ test('collects inline code spans and code-block lines that start with the binary
   assert.deepEqual(namedCommands(text, 'toon-client'), [['send']]);
 });
 
+test('a command run under systemd-run is read, with its flags', () => {
+  const text = [
+    'Run `systemd-run toon status --relay r`, or `systemd-run --user --wait toon up --bogus` as a user unit.',
+    'Named: `systemd-run --unit=toon-up.service -p Restart=on-failure -- toon version --short`; with an assignment, `FOO=bar systemd-run -qt -E FOO=bar --working-directory=/srv toon send --amount 5`.',
+    '',
+    '```',
+    'systemd-run --help toon status --relay r',
+    'systemd-run --version toon up --bogus',
+    'systemd-run --shell toon version --short',
+    'systemd-run --machine=box toon up --foreground',
+    'systemd-run --bogus toon status --relay r',
+    'systemd-run time toon up --bogus',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['up'], ['version'], ['send']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['version'], flag: '--short' },
+    { command: ['send'], flag: '--amount' },
+  ]);
+});
+
 test('reads the lowest version of a range from a skill\'s frontmatter', () => {
   assert.equal(lowestVersion(skill('toon_cli', '>=0.3, <0.4'), 'toon_cli'), '0.3.0');
   assert.equal(lowestVersion(skill('toon-client', '>=5.0.2, <6'), 'toon-client'), '5.0.2');

@@ -129,15 +129,28 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * leading `systemd-run` with the options that still run a command in a transient unit
+ * here (`--user`, `--wait`, `--unit=NAME`, `-p NAME=VALUE`, `-E NAME=VALUE`, `-qt`, and
+ * the rest below, with any variable assignments before it): `systemd-run --user --wait
+ * toon up` runs `toon up`, as does plain `systemd-run toon status`. A `systemd-run` with
+ * an option that runs no command here (`--help`, `--version`, `--shell`, `--host`,
+ * `--machine`) or an unknown option is left as it is, so nothing after it is read as a
+ * command it runs.
  *
  * @param {string} line
  * @returns {string[]}
  */
 function shellCommands(line) {
-  return line
-    .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+  return line.split(/\|\||&&|\$\(|[|&;()]/).map((command) => {
+    // The shell prefixes come before `systemd-run`, never after it: in
+    // `systemd-run time toon …` the word after `systemd-run` is the program it runs.
+    const rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+    return rest.replace(
+      /^(?:(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*systemd-run\s+(?:--(?:no-ask-password|user|scope|slice-inherit|no-block|remain-after-exit|wait|send-sighup|same-dir|pty|pipe|quiet|collect|on-timezone-change|on-clock-change)\s+|--(?:unit|property|description|slice|expand-environment|service-type|uid|gid|nice|working-directory|setenv|path-property|socket-property|on-active|on-boot|on-startup|on-unit-active|on-unit-inactive|on-calendar|timer-property)(?:=\S+|\s+\S+)\s+|-[rdtPqG]+\s+|-[rdtPqG]*[upE](?:\S+|\s+\S+)\s+)*(?:--\s+)?(?=\S))+/,
+      '',
+    );
+  });
 }
 
 /**
