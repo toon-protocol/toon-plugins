@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -458,4 +459,21 @@ test('picks the release asset for the host platform', () => {
 test('fails with a clear message on a platform toon publishes no asset for', () => {
   assert.throws(() => releasePlatform('darwin', 'x64'), /no release asset for macOS on x86_64/);
   assert.throws(() => releasePlatform('win32', 'x64'), /no release asset for win32/);
+});
+
+test('the check runs when invoked through a symlinked path', () => {
+  const root = repo({
+    'plugins/toon-nostr/skills/social/SKILL.md': '# Social\n\nRun `toon send` to send a note.\n',
+  });
+    const link = join(root, 'skill-commands-link.mjs');
+  symlinkSync(join(dirname(fileURLToPath(import.meta.url)), 'skill-commands.mjs'), link);
+    const run = spawnSync(process.execPath, [link], { cwd: root, encoding: 'utf8' });
+
+       // A toon-nostr skill may name no binary, so this fails without any client
+       // download; before the fix, the symlinked invocation silently exited 0.
+       assert.equal(run.status, 1);
+    assert.match(
+          run.stderr,
+          /plugins\/toon-nostr\/skills\/social\/SKILL\.md: names `toon send`, but only toon-cli skills may name `toon` commands/,
+        );
 });
