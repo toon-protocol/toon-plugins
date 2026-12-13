@@ -74,6 +74,28 @@ test('collects inline code spans and code-block lines that start with the binary
   assert.deepEqual(namedCommands(text, 'toon-client'), [['send']]);
 });
 
+test('a command run under doas is read, with its flags', () => {
+  const text = [
+    'Run `doas toon status --relay r` as root, or `doas -u svc -- toon up --bogus` as svc.',
+    'Non-interactive: `doas -nu svc toon version --short`; with an assignment, `FOO=bar doas -nusvc toon up --foreground`.',
+    '',
+    '```',
+    'doas -L toon status --relay r',
+    'doas -C /etc/doas.conf toon up --bogus',
+    'doas -s toon version --short',
+    'doas --bogus toon up --foreground',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['up'], ['version'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['version'], flag: '--short' },
+    { command: ['up'], flag: '--foreground' },
+  ]);
+});
+
 test('reads the lowest version of a range from a skill\'s frontmatter', () => {
   assert.equal(lowestVersion(skill('toon_cli', '>=0.3, <0.4'), 'toon_cli'), '0.3.0');
   assert.equal(lowestVersion(skill('toon-client', '>=5.0.2, <6'), 'toon-client'), '5.0.2');

@@ -129,7 +129,14 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * leading `doas` with the options that still run a command directly (`-n`, and `-u user`
+ * attached or separate, clustered as `-nu svc`/`-nusvc`, with any variable assignments
+ * before it): `doas -u svc -- toon status` runs `toon status` as `svc`, as does plain
+ * `doas toon up` (as root). A `doas` with an option that runs no command (`-L` clears
+ * persisted authentications, `-C config` only checks the configuration, `-s` runs a
+ * shell) or an unknown option is left as it is, so nothing after it is read as a command
+ * it runs.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +144,14 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      command
+        .trimStart()
+        .replace(
+          /^(?:(?:do|then|else|time|!)\s+|(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*doas\s+(?:-(?:n+(?:u(?:[A-Za-z0-9_.][A-Za-z0-9_.@-]*|\s+[A-Za-z0-9_.][A-Za-z0-9_.@-]*))?|u(?:[A-Za-z0-9_.][A-Za-z0-9_.@-]*|\s+[A-Za-z0-9_.][A-Za-z0-9_.@-]*))\s+)*(?:--\s+)?(?=\S))+/,
+          '',
+        ),
+    );
 }
 
 /**
