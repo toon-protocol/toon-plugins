@@ -285,6 +285,30 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under choom is read, with its flags', () => {
+  const text = [
+    'Run `choom -n 500 toon status`, or `choom --adjust=500 -- toon up --bogus`.',
+    '```',
+    'choom --adjust 500 -- toon version --short',
+    'FOO=bar choom -n500 -- toon send --amount 5',
+    'choom toon status',
+    'choom -p 123 toon status',
+    'choom -n 500 -p 123 toon status',
+    'choom --help toon status',
+    'choom --bogus toon status',
+    'choom -n toon status',
+    'choom -n 500 -- time toon status',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['up'], ['version'], ['send']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['up'], flag: '--bogus' },
+    { command: ['version'], flag: '--short' },
+    { command: ['send'], flag: '--amount' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 

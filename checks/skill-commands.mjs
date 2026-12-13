@@ -129,15 +129,31 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * leading `choom` with its adjust option (with any variable assignments before it):
+ * `choom -n 500 -- toon up` runs `toon up`, as does `choom --adjust=500 toon status`.
+ * Only the documented command form is read: one or more `-n`/`--adjust` options, each
+ * with its value as the next word, glued to `-n`, or after `=` for `--adjust`, then an
+ * optional `--` before the command. A `choom` with no adjust option (it refuses to run
+ * a command), with `-p`/`--pid` (it adjusts that process and runs nothing), with an
+ * option that runs no command (`-h`, `--help`, `-V`, `--version`), with an unknown
+ * option, or with no command after its options is left as it is, so nothing after it
+ * is read as a command it runs: in `choom -n toon status` the word `toon` is the
+ * adjust value and `status` is the command.
  *
  * @param {string} line
  * @returns {string[]}
  */
 function shellCommands(line) {
-  return line
-    .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+  return line.split(/\|\||&&|\$\(|[|&;()]/).map((command) => {
+    // The shell prefixes come before `choom`, never after it: in
+    // `choom -n 500 -- time toon …` the word after `--` is the program it runs.
+    const rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+    return rest.replace(
+      /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*choom\s+(?:(?:-n|--adjust)\s+(?:"[^"]*"|'[^']*'|(?!--(?:\s|$))\S+)\s+|--adjust=(?:"[^"]*"|'[^']*'|(?!--(?:\s|$))\S+)\s+|-n(?:"[^"]*"|'[^']*'|(?!--(?:\s|$))\S+)\s+)+(?:--\s+)?(?=\S)/,
+      '',
+    );
+  });
 }
 
 /**
