@@ -129,15 +129,44 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `su` (with any variable assignments before it) is read through to the command it runs:
+ * `su deploy -c 'toon status'`, `su -c 'toon status'` (root is assumed) and the login form
+ * `su - deploy -c 'toon status'` run that quoted command in the user's shell, so the quoted
+ * text is read as a shell line of its own and what follows its closing quote (the shell's
+ * `$0` and positional parameters, a redirection) is not part of it. Only that quoted form is
+ * read: `su deploy -c toon status` runs `toon` alone, with `status` as its `$0`, and
+ * `su deploy 'toon status'` names no command for the shell to run, so both are left as they
+ * are, as is an `su` with a word that is no option or user (`--help`, a second bare word)
+ * or no quoted command after its `-c`.
  *
  * @param {string} line
  * @returns {string[]}
  */
 function shellCommands(line) {
+  const option =
+    '(?:-(?=\\s)|-[lmPf]+|-[lmPf]*[sgGw](?:\\s+(?:"[^"]+"|\'[^\']+\'|(?![-])\\S+)|[^\\s\'"-][^\\s]*)' +
+    '|--(?:login|preserve-environment|fast|pty)' +
+    '|--(?:shell|group|supp-group|whitelist-environment)' +
+    '(?:=(?:"[^"]+"|\'[^\']+\'|[^\\s\'"]+)|\\s+(?:"[^"]+"|\'[^\']+\'|(?![-])\\S+)))';
+  const user = '(?:[A-Za-z0-9_.][A-Za-z0-9_.-]*|<[^>\\s]+>|"[^"]+"|\'[^\']+\')';
+  const su = new RegExp(
+    '^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|\'[^\']*\'|\\S*)\\s+)*su\\s+' +
+      `(?:${option}\\s+)*(?:${user}\\s+(?:${option}\\s+)*(?:--\\s+)?)?` +
+      '(?:-[lmPf]*c\\s*|--(?:command|session-command)(?:=|\\s+))([\'"])',
+  );
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .flatMap((command) => {
+      const rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      const match = rest.match(su);
+      if (match === null) return [rest];
+      const quoted = rest.slice(match[0].length);
+      const close = quoted.indexOf(match[1]);
+      // No closing quote in this segment means the quoted command held a shell operator
+      // the split above already cut at; its first command is still the one `su` runs.
+      return shellCommands(close === -1 ? quoted : quoted.slice(0, close));
+    });
 }
 
 /**
