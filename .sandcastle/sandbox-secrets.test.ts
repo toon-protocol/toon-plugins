@@ -53,3 +53,8 @@ test('off Actions, an issues-only token written in .sandcastle/.env is used', ()
   assert.equal(sandboxSecrets(host, { SANDBOX_GH_TOKEN: 'github_pat_issues_only' }).GH_TOKEN, 'github_pat_issues_only');
   assert.equal(sandboxSecrets(host, { GH_TOKEN: 'github_pat_older_setup' }).GH_TOKEN, 'github_pat_older_setup');
 });
+
+test('the host ANTHROPIC_API_KEY reaches the sandbox, and stays absent when unset', () => {
+  assert.equal(sandboxSecrets({ ANTHROPIC_API_KEY: 'sk-ant-host' }).ANTHROPIC_API_KEY, 'sk-ant-host');
+  assert.equal(sandboxSecrets({}).ANTHROPIC_API_KEY, undefined);
+});

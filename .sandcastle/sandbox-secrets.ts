@@ -106,6 +106,7 @@ export function sandboxSecrets(
 ): Record<string, string> {
   const env: Record<string, string> = {};
   if (host.CLAUDE_CODE_OAUTH_TOKEN) env.CLAUDE_CODE_OAUTH_TOKEN = host.CLAUDE_CODE_OAUTH_TOKEN;
+  if (host.ANTHROPIC_API_KEY) env.ANTHROPIC_API_KEY = host.ANTHROPIC_API_KEY;
   if (host.SANDBOX_GH_TOKEN) {
     env.GH_TOKEN = host.SANDBOX_GH_TOKEN;
   } else if (host.GITHUB_ACTIONS === 'true') {
