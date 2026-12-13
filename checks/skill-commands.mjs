@@ -129,7 +129,12 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * leading `nsenter` with its options (with any variable assignments before it):
+ * `nsenter -t 1 -m toon status` runs `toon status` in that mount namespace, as does
+ * `nsenter toon up`. A `nsenter` with an option it does not have, a target or uid/gid it
+ * cannot parse (`nsenter -t abc …`, `nsenter -S toon …`, where the word is the uid), or a
+ * mode that runs no command (`-h`/`--help`, `-V`/`--version`) is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +142,14 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      command
+        .trimStart()
+        .replace(
+          /^(?:(?:do|then|else|time|!)\s+|(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*nsenter\s+(?:(?:--(?:all|preserve-credentials|env|no-fork|follow-context)|--(?:mount|uts|ipc|net|pid|cgroup|user|time|root|wd|wdns)(?:=\S+)?|--(?:target|setuid|setgid)(?:=|\s+)\+?\d+|-(?:[aeFZ]+(?:[muinpCUTwrW](?!=)\S*|t(?:\+?\d+|\s+\+?\d+)|[SG](?:\+?\d+|\s+\+?\d+))?|[muinpCUTwrW](?!=)\S*|t(?:\+?\d+|\s+\+?\d+)|[SG](?:\+?\d+|\s+\+?\d+)))\s+)*(?:--\s+)?(?=\S))+/,
+          '',
+        ),
+    );
 }
 
 /**

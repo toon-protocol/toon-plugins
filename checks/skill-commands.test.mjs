@@ -285,6 +285,32 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under nsenter is read, with its flags', () => {
+  const text = [
+    'Run `nsenter -t 1 -m toon status --relay r` or `nsenter toon up --bogus`.',
+    '',
+    '```',
+    'nsenter --target=1 --mount --net toon version --short',
+    'FOO=bar nsenter -t 1 -am --preserve-credentials toon up --foreground',
+    'nsenter --setuid 0 --wdns=/tmp toon status --json',
+    'nsenter --bogus toon up --bogus',
+    'nsenter -z toon up --bogus',
+    'nsenter -t abc toon up --bogus',
+    'nsenter -S toon up --bogus',
+    'nsenter echo toon up --bogus',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['up'], ['version'], ['up'], ['status']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['version'], flag: '--short' },
+    { command: ['up'], flag: '--foreground' },
+    { command: ['status'], flag: '--json' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
