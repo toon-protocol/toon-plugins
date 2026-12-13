@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under ionice is read, with its flags', () => {
+  const text = [
+    'Run `ionice -c 3 toon up --foreground` or `ionice -c2 -n7 toon up --bogus`.',
+    '',
+    '```',
+    'ionice --class=idle --ignore toon down --force',
+    'HOME="$D" ionice -t -c best-effort -n 4 toon version --short',
+    'ionice --bogus toon up --bogus',
+    'ionice -z toon up --bogus',
+    'ionice -p 1234 toon up --bogus',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['up'], ['up'], ['down'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['up'], flag: '--foreground' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['down'], flag: '--force' },
+    { command: ['version'], flag: '--short' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 

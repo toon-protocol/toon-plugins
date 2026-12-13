@@ -129,7 +129,10 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * leading `ionice` with its options (with any variable assignments before it):
+ * `ionice -c 3 toon up` runs `toon up`. An `ionice` with an option it does not have, or
+ * in its `-p`/`-P`/`-u` form, runs no command this way, so it is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +140,14 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      command
+        .trimStart()
+        .replace(
+          /^(?:(?:do|then|else|time|!)\s+|(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*ionice\s+(?:(?:--ignore|--class(?:=(?:[0-3]|none|realtime|best-effort|idle)|\s+(?:[0-3]|none|realtime|best-effort|idle))|--classdata(?:=[0-7]|\s+[0-7])|-t+|-t*c(?:[0-3]|none|realtime|best-effort|idle|\s+(?:[0-3]|none|realtime|best-effort|idle))|-t*n(?:[0-7]|\s+[0-7])|--)\s+)*(?![-+])(?=\S))+/,
+          '',
+        ),
+    );
 }
 
 /**
