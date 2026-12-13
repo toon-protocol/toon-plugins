@@ -285,6 +285,27 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under nice is read, with its flags', () => {
+  const text = [
+    'Run `nice toon up --foreground` or `nice -n 10 toon up --bogus`.',
+    '',
+    '```',
+    'nice --adjustment=-5 toon down --force',
+    'HOME="$D" nice -10 toon version --short',
+    'nice --bogus toon up --bogus',
+    'nice -n abc toon up --bogus',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['up'], ['up'], ['down'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['up'], flag: '--foreground' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['down'], flag: '--force' },
+    { command: ['version'], flag: '--short' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
