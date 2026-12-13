@@ -285,6 +285,27 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under setsid is read, with its flags', () => {
+  const text = [
+    'Run `setsid toon up --foreground` or `setsid -w toon up --bogus`.',
+    '',
+    '```',
+    'setsid --wait --fork toon down --force',
+    'HOME="$D" setsid -c toon version --short',
+    'setsid --bogus toon up --bogus',
+    'setsid -x toon up --bogus',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['up'], ['up'], ['down'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['up'], flag: '--foreground' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['down'], flag: '--force' },
+    { command: ['version'], flag: '--short' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
