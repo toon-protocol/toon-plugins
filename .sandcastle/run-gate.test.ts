@@ -86,6 +86,34 @@ test('a gate job with no runnable step runs nothing, and says so', () => {
   assert.match(notes.join('\n'), /no runnable step/);
 });
 
+test('a gate job with its own if: runs nothing, and says so', () => {
+  const { steps, notes } = gateFromCi(
+    'jobs:\n  gate:\n    if: github.ref == \'refs/heads/main\'\n    steps:\n      - run: make check\n'
+  );
+  assert.deepEqual(steps, []);
+  assert.match(notes.join('\n'), /`gate` job.*if:/);
+  assert.match(notes.join('\n'), /NOTHING/);
+});
+
+test('a checks job with its own if: runs nothing too', () => {
+  const { steps, notes } = gateFromCi(
+    'jobs:\n  checks:\n    if: github.event_name == \'push\'\n    steps:\n      - run: make check\n'
+  );
+  assert.deepEqual(steps, []);
+  assert.match(notes.join('\n'), /`checks` job.*if:/);
+  assert.match(notes.join('\n'), /NOTHING/);
+});
+
+test('an if: on a non-gate job does not stop the gate', () => {
+  const { steps } = gateFromCi(
+    'jobs:\n  docs:\n    if: github.ref == \'refs/heads/main\'\n    steps:\n      - run: echo docs\n  gate:\n    steps:\n      - run: make check\n'
+  );
+  assert.deepEqual(
+    steps.map((s) => s.command),
+    ['make check']
+  );
+});
+
 test('a ci.yml that is not valid YAML is an error, not a silent empty gate', () => {
   assert.throws(() => gateFromCi('jobs: [unclosed'));
 });
