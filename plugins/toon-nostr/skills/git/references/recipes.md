@@ -37,17 +37,20 @@ object id, and prints `<object id> <blob id>` for the `blossom` tags:
 ```
 out=<directory for the object files>; new=<new tip, such as main>
 old=$(jq -r '[.tags[]? | select(.[0] | startswith("refs/")) | .[1]] | join(" ")' state.json)
-git rev-list --objects "$new" ${old:+--not $old} | cut -d' ' -f1 | while read -r oid; do
-  type=$(git cat-file -t "$oid")
+git rev-list --objects "$new" ${old:+--not $old} > objects.txt || exit 1
+while read -r oid _; do
+  type=$(git cat-file -t "$oid") || exit 1
   { printf '%s %d\0' "$type" "$(git cat-file -s "$oid")"; git cat-file "$type" "$oid"; } > "$out/$oid"
-  [ "$(sha1sum < "$out/$oid" | cut -c1-40)" = "$oid" ] || { echo "bad bytes for $oid"; break; }
+  [ "$(sha1sum < "$out/$oid" | cut -c1-40)" = "$oid" ] || { echo "bad bytes for $oid"; exit 1; }
   echo "$oid $(sha256sum < "$out/$oid" | cut -c1-64)"
-done
+done < objects.txt
 ```
 
 `--not` the state's current tips leaves out what the repository already holds (the guide's
 2.1). Each line then gives one upload: the file is the body, and the blob id is the `x` tag
-and the `X-SHA-256` header. Save the lines as `map.txt`.
+and the `X-SHA-256` header. Save the lines as `map.txt`. If `git rev-list` fails — a state tip this clone does not
+hold, say — the recipe stops: fetch that tip first, and never publish a state from an
+empty or partial `map.txt`, whose objects no reader could find.
 
 ## Push: the new state
 
