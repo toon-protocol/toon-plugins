@@ -229,6 +229,11 @@ async function main() {
     // the runner from starting nine more sessions that hit the same blocker and post
     // the same comment (toon-protocol/slop_machine#37 did exactly that).
     if (implement.completionSignal === '<promise>BLOCKED</promise>') {
+      // A late 401 can stop the session after it committed work. Publish that
+      // work before ending the run, or it dies with the sandbox: the push mints
+      // a fresh token, so the dead sandbox token does not block it. Best effort
+      // only — the run still ends blocked either way.
+      await pushBranch(sandbox, 'push:blocked', { bestEffort: true });
       throw new Error(
         'The implement session stopped blocked. It explained why in a comment on the issue.'
       );

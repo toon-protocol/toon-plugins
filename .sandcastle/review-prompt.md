@@ -19,3 +19,11 @@ Once both review axes have reported:
 </review-summary>
 
 Then output <promise>COMPLETE</promise>.
+
+`GH_TOKEN` inside the sandbox is a GitHub App installation token minted once when the
+run started, and it expires one hour after it was minted. If `gh issue view` answers
+401, the token has expired: record that inside `<review-summary>`, under **Spec:**
+(for example, "could not read the issue — `gh issue view` answered 401, the token
+expired"), so the human merger knows spec verification did not run. The runner still
+proceeds to the gate and opens the PR with whatever summary you wrote, so the summary
+is what carries the reason to the merger.

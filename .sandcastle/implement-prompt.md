@@ -54,3 +54,13 @@ When the ticket is done and committed, output <promise>COMPLETE</promise>.
 If you stopped because you're blocked, output <promise>BLOCKED</promise> instead, after your
 comment on the issue. The runner then ends the run. Otherwise it starts another session, which
 hits the same blocker and posts the same comment again.
+
+## If the sandbox GitHub token has expired
+
+`GH_TOKEN` inside the sandbox is a GitHub App installation token minted once when the
+run started. It expires one hour after it was minted, but a run may take up to 170
+minutes, so the token can die while you are still working. If a `gh` command answers
+401, the token has expired: do not retry the command, and do not try to report it with
+`gh` again — that fails the same way. Say in your final output that the sandbox token
+expired, then output <promise>BLOCKED</promise> so the runner ends the run instead of
+starting a new session that hits the same dead token.
