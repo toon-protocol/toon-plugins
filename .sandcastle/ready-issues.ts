@@ -47,7 +47,7 @@ const [owner, repo] = (
   gh(['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner']).trim()
 ).split('/') as [string, string];
 
-function facts(number: number): IssueFacts {
+function facts(number: number): IssueFacts | null {
   const query = `query($owner:String!,$repo:String!,$num:Int!){
     repository(owner:$owner,name:$repo){
       issue(number:$num){
@@ -58,21 +58,28 @@ function facts(number: number): IssueFacts {
       }
     }
   }`;
-  const out = gh([
-    'api',
-    'graphql',
-    '-f',
-    `query=${query}`,
-    '-F',
-    `owner=${owner}`,
-    '-F',
-    `repo=${repo}`,
-    '-F',
-    `num=${number}`,
-    '--jq',
-    '.data.repository.issue',
-  ]);
-  return JSON.parse(out) as IssueFacts;
+  let out: string;
+  try {
+    out = gh([
+      'api',
+      'graphql',
+      '-f',
+      `query=${query}`,
+      '-F',
+      `owner=${owner}`,
+      '-F',
+      `repo=${repo}`,
+      '-F',
+      `num=${number}`,
+      '--jq',
+      '.data.repository.issue',
+    ]);
+  } catch (e) {
+    const err = e as { stdout?: unknown; stderr?: unknown };
+    if (String(err.stdout ?? '').trim() === 'null' || String(err.stderr ?? '').includes('Could not resolve to an Issue')) return null;
+    throw e;
+  }
+  return JSON.parse(out) as IssueFacts | null;
 }
 
 /** Issue numbers referenced under a `## Blocked by` heading, up to the next heading. */
@@ -83,7 +90,12 @@ function blockersInBody(body: string): number[] {
 }
 
 function isOpen(number: number): boolean {
-  return gh(['api', `repos/${owner}/${repo}/issues/${number}`, '--jq', '.state']).trim() === 'open';
+  try {
+    return gh(['api', `repos/${owner}/${repo}/issues/${number}`, '--jq', '.state']).trim() === 'open';
+  } catch (e) {
+    if (String((e as { stderr?: unknown }).stderr ?? '').includes('HTTP 404')) return false;
+    throw e;
+  }
 }
 
 function hasOpenPr(number: number): boolean {
@@ -148,7 +160,8 @@ function candidates(): number[] {
 function main() {
   const ready: number[] = [];
   for (const number of candidates()) {
-    const skip = reasonToSkip(facts(number));
+    const issue = facts(number);
+    const skip = issue === null ? 'deleted' : reasonToSkip(issue);
     if (skip) {
       console.error(`#${number}: skip (${skip})`);
     } else {
