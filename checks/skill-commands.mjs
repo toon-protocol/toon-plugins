@@ -129,15 +129,41 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `setpriv` (with any variable assignments before it) is read through to the program it runs:
+ * `setpriv --clear-groups toon status` and `setpriv --reuid=1000 -- toon up` run that program
+ * with different privilege settings, so its name and flags are the skill's. Only the known
+ * options are read through — the no-argument `--nnp`/`--no-new-privs`, `--clear-groups`,
+ * `--keep-groups`, `--init-groups` and `--reset-env`, and `--ambient-caps`, `--inh-caps`,
+ * `--bounding-set`, `--ruid`, `--euid`, `--rgid`, `--egid`, `--reuid`, `--regid`, `--groups`,
+ * `--securebits`, `--pdeathsig`, `--selinux-label` and `--apparmor-profile` with their values
+ * (`--reuid 1000`, `--inh-caps=-all`, a quoted or `<placeholder>` value), then an optional
+ * `--`. A `setpriv` that runs nothing is left as it is: `-d`/`--dump` only shows the current
+ * state, `-h`/`--help` and `-V`/`--version` print and exit, and an unknown option
+ * (`--bogus`, `-x`) is refused, as is a value option with nothing after it. The word a value
+ * option takes is its value even when it names the binary (`setpriv --reuid toon status`
+ * runs `status`), so it is never read as the program.
  *
  * @param {string} line
  * @returns {string[]}
  */
 function shellCommands(line) {
+  const value = '(?:"[^"]+"|\'[^\']+\'|<[^>\\s]+>|(?!--(?:\\s|$))\\S+)';
+  const option =
+    '(?:--(?:nnp|no-new-privs|clear-groups|keep-groups|init-groups|reset-env)' +
+    `|--(?:ambient-caps|inh-caps|bounding-set|ruid|euid|rgid|egid|reuid|regid|groups|securebits|pdeathsig|selinux-label|apparmor-profile)(?:=${value}|\\s+${value}))`;
+  const setpriv = new RegExp(
+    '^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|\'[^\']*\'|\\S*)\\s+)*setpriv' +
+      `(?:\\s+${option})*(?:\\s+--)?\\s+`,
+  );
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      // A nested `setpriv` runs the inner one, so read through each in turn.
+      while (setpriv.test(rest)) rest = rest.replace(setpriv, '');
+      return rest;
+    });
 }
 
 /**

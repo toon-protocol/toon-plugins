@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under setpriv is read, with its flags', () => {
+  const text = [
+    'Run `setpriv --clear-groups toon status --relay r`, or `setpriv --no-new-privs toon up --bogus`.',
+    '```',
+    'FOO=bar setpriv --reuid=1000 --regid 1000 --clear-groups -- toon version --short',
+    'setpriv --inh-caps=-all --securebits +noroot toon send --amount 5',
+    'setpriv --dump toon status',
+    'setpriv --help toon status',
+    'setpriv --bogus toon status',
+    'setpriv --reuid toon status',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['up'], ['version'], ['send']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['version'], flag: '--short' },
+    { command: ['send'], flag: '--amount' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
