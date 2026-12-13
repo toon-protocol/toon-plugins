@@ -129,15 +129,29 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `unbuffer` (with any variable assignments before it) is read through to the command it runs
+ * on a pseudo-terminal: `unbuffer toon status` and `unbuffer -p toon up` run that command, so
+ * its name and flags are the skill's. `-p` (pipeline) is the only option `unbuffer` itself
+ * takes, and only as its first argument; anything else that looks like an option (`--`,
+ * `--help`, `-h`, `-pp`, a second `-p`) is handed to `spawn`, which refuses it, so such a line
+ * runs no command and is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
  */
 function shellCommands(line) {
+  const unbuffer = new RegExp(
+    '^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|' + "'[^']*'" + '|\\S*)\\s+)*unbuffer(?:\\s+-p)?\\s+',
+  );
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      // A nested `unbuffer` runs the inner one, so read through each in turn.
+      while (unbuffer.test(rest)) rest = rest.replace(unbuffer, '');
+      return rest;
+    });
 }
 
 /**

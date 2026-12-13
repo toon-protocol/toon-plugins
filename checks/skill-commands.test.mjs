@@ -285,6 +285,27 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under unbuffer is read, with its flags', () => {
+  const text = [
+    'Run `unbuffer toon status --relay r`, or `unbuffer -p toon up --bogus`.',
+    '```',
+    'FOO=bar unbuffer -p toon version --short',
+    'unbuffer unbuffer toon send --amount 5',
+    'unbuffer -- toon status',
+    'unbuffer --help toon status',
+    'unbuffer -p -p toon status',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['up'], ['version'], ['send']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['version'], flag: '--short' },
+    { command: ['send'], flag: '--amount' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
