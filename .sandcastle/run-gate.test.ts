@@ -166,3 +166,23 @@ test('a step containing single quotes survives the quoting', async () => {
   assert.equal(result.failure!.exitCode, 3);
   assert.equal(result.failure!.output.trim(), "one quoted it's it's");
 });
+
+test('a step timeout-minutes is carried from ci.yml', () => {
+  const { steps } = gateFromCi('jobs:\n  gate:\n    steps:\n      - run: make check\n        timeout-minutes: 5\n');
+  assert.equal(steps[0]!.timeoutMinutes, 5);
+});
+
+test('a step that runs past its timeout-minutes fails the gate', async () => {
+  const result = await quietly(() =>
+    runGate(dashLikeSandbox(tmpdir()), [{ name: 'step', command: 'sleep 2', timeoutMinutes: 1 / 60 }]),
+  );
+  assert.equal(result.passed, false);
+  assert.equal(result.failure!.exitCode, 124);
+});
+
+test('a step within its timeout-minutes passes', async () => {
+  const result = await quietly(() =>
+    runGate(dashLikeSandbox(tmpdir()), [{ name: 'step', command: 'true', timeoutMinutes: 1 }]),
+  );
+  assert.equal(result.passed, true);
+});

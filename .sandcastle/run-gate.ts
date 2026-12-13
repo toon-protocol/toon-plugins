@@ -32,6 +32,7 @@ type Sandbox = Awaited<ReturnType<typeof sandcastle.createSandbox>>;
 export interface GateStep {
   readonly name: string;
   readonly command: string;
+  readonly timeoutMinutes?: number;
 }
 
 export interface GateFailure {
@@ -68,6 +69,7 @@ interface CiStep {
   if?: unknown;
   env?: unknown;
   'working-directory'?: unknown;
+  'timeout-minutes'?: unknown;
 }
 
 /** The gate, from the text of ci.yml (`null` when there is no such file). */
@@ -107,7 +109,12 @@ export function gateFromCi(ciYaml: string | null): Gate {
     if (typeof step['working-directory'] === 'string') {
       command = `cd ${shellQuote(step['working-directory'])} && ${command}`;
     }
-    steps.push({ name, command });
+    const timeout = step['timeout-minutes'];
+    if (timeout !== undefined && (typeof timeout !== 'number' || !Number.isFinite(timeout) || timeout <= 0)) {
+      notes.push(`Skipped "${name}": timeout-minutes is not a positive number.`);
+      return;
+    }
+    steps.push({ name, command, timeoutMinutes: timeout });
   });
 
   if (steps.length === 0) {
@@ -132,7 +139,10 @@ export async function loadGate(sandbox: Sandbox, base: string): Promise<Gate> {
  * exec goes through `sh`, which in the sandcastle-agent image is dash: it has no
  * `pipefail`, so `set -o pipefail` there fails every step before it runs.
  */
-const underBash = (command: string): string => `exec bash -eo pipefail -c ${shellQuote(command)}`;
+const underBash = (command: string, timeoutMinutes?: number): string =>
+  timeoutMinutes === undefined
+    ? `exec bash -eo pipefail -c ${shellQuote(command)}`
+    : `exec timeout --signal=TERM --kill-after=10s ${Math.max(1, Math.round(timeoutMinutes * 60))}s bash -eo pipefail -c ${shellQuote(command)}`;
 
 /**
  * Run `steps` in order, stopping at the first failure.
@@ -146,7 +156,7 @@ export async function runGate(sandbox: Sandbox, steps: readonly GateStep[]): Pro
   for (const step of steps) {
     console.log(`  [gate] ${step.name}: ${step.command}`);
     const lines: string[] = [];
-    const result = await sandbox.exec(underBash(step.command), {
+    const result = await sandbox.exec(underBash(step.command, step.timeoutMinutes), {
       onLine: (line) => {
         lines.push(line);
         // Stream sparingly: full build output would bury the runner log.
