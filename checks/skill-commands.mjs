@@ -129,15 +129,37 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `dbus-run-session` (with any variable assignments before it) is read through to the command
+ * it runs in a new session bus: `dbus-run-session -- toon status` and
+ * `dbus-run-session --config-file=session.conf toon up` run that command, so its name and
+ * flags are the skill's. Only the known command-running options are read through: the value
+ * options `--dbus-daemon` and `--config-file` with their values (`--config-file session.conf`,
+ * `--config-file=session.conf`, a quoted or `<placeholder>` value), then an optional `--`. A
+ * `dbus-run-session` that runs no command is left as it is: `--help`/`-h` and `--version`
+ * print and exit, and an unknown option (`--bogus`) is refused, as is a value option with
+ * nothing after it. The word a value option takes is its value even when it names the binary
+ * (`dbus-run-session --config-file toon status` reads a config file called `toon`), so it is
+ * never read as the command.
  *
  * @param {string} line
  * @returns {string[]}
  */
 function shellCommands(line) {
+  const value = '(?:"[^"]+"|' + "'[^']+'" + '|<[^>\\s]+>|(?!--(?:\\s|$))\\S+)';
+  const option = `--(?:dbus-daemon|config-file)(?:=${value}|\\s+${value})`;
+  const dbusRunSession = new RegExp(
+    '^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|' + "'[^']*'" + '|\\S*)\\s+)*dbus-run-session' +
+      `(?:\\s+${option})*(?:\\s+--)?\\s+`,
+  );
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      // A nested `dbus-run-session` runs the inner one, so read through each in turn.
+      while (dbusRunSession.test(rest)) rest = rest.replace(dbusRunSession, '');
+      return rest;
+    });
 }
 
 /**
