@@ -129,7 +129,12 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * leading `xargs` with its options (with any variable assignments before it):
+ * `xargs -n 1 toon send` runs `toon send` once per input item, as does `xargs toon up`.
+ * A bare `xargs` runs `echo`, and an `xargs` with an option it does not have, a value
+ * its option does not allow (`xargs -n 0 …`, `xargs -d ab …`), or `--help`/`--version`,
+ * runs no command this way, so it is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +142,14 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      command
+        .trimStart()
+        .replace(
+          /^(?:(?:do|then|else|time|!)\s+|(?:[A-Za-z_][A-Za-z0-9_]*=(?:\"[^\"]*\"|'[^']*'|\S*)\s+)*xargs\s+(?:(?:(?:--(?:null|open-tty|interactive|no-run-if-empty|verbose|exit|show-limits)|--eof(?:=\S*)?|--replace(?:=\S+)?|--(?:arg-file|process-slot-var)(?:=\S+|\s+(?:[^\s'"]\S*|"[^"]+"|'[^']+'))|--delimiter(?:=(?:[^\s'"]|\\.|"[^"\\]"|"\\."|'[^'\\]'|'\\.')|\s+(?:[^\s'"]|\\.|"[^"\\]"|"\\."|'[^'\\]'|'\\.'))|--max-(?:lines|args|chars)(?:=0*[1-9]\d*|\s+0*[1-9]\d*)|--max-procs(?:=\d+|\s+\d+))|-[0oprtx]*[aEI](?:(?:[^\s'"]\S*|"[^"]+"|'[^']+')|\s+(?:[^\s'"]\S*|"[^"]+"|'[^']+'))|-[0oprtx]*d(?:(?:[^\s'"]|\\.|"[^"\\]"|"\\."|'[^'\\]'|'\\.')|\s+(?:[^\s'"]|\\.|"[^"\\]"|"\\."|'[^'\\]'|'\\.'))|-[0oprtx]*[Lns](?:0*[1-9]\d*|\s+0*[1-9]\d*)|-[0oprtx]*P(?:\d+|\s+\d+)|-[0oprtx]*l(?:0*[1-9]\d*)?|-[0oprtx]*[ei]\S*|-[0oprtx]+)\s+)*(?:--\s+)?(?=\S))+/,
+          '',
+        ),
+    );
 }
 
 /**

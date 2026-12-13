@@ -285,6 +285,32 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under xargs is read, with its flags', () => {
+  const text = [
+    'Run `xargs -n 1 toon send --relay r` or `xargs toon up --bogus`.',
+    '',
+    '```',
+    'xargs -0rtn1 toon up --foreground',
+    'HOME="$D" xargs -I {} toon send {} --json',
+    "xargs -d '\\n' --max-procs 0 toon version --short",
+    'xargs --bogus toon up --bogus',
+    'xargs -z toon up --bogus',
+    'xargs -n 0 toon up --bogus',
+    'xargs --help toon up --bogus',
+    'xargs echo toon up --bogus',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['up'], ['up'], ['send'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--relay' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['up'], flag: '--foreground' },
+    { command: ['send'], flag: '--json' },
+    { command: ['version'], flag: '--short' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
