@@ -285,6 +285,34 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run as a coprocess is read, with its flags', () => {
+  const text = [
+    'Run `coproc toon status --relay r` to watch it, or in a block:',
+    '',
+    '```sh',
+    'coproc MY { toon up --bogus; }',
+    'coproc { toon version --short; }',
+    'time coproc toon send --amount 5',
+    // Not a coprocess of toon: the word after `coproc` is the command itself, a
+    // program named `time` is what `coproc time ...` runs, and a name before a
+    // brace must be a valid identifier with a space after the brace.
+    'coproc MY toon up --bogus',
+    'coproc time toon up --bogus',
+    'coproc 1MY { toon up --bogus; }',
+    'coproc {toon up --bogus; }',
+    'coprocx toon up --bogus',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['up'], ['version'], ['send']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['version'], flag: '--short' },
+    { command: ['send'], flag: '--amount' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 

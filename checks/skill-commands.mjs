@@ -129,15 +129,25 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`, and
+ * without a leading `coproc` (with its optional name and opening brace, as in
+ * `coproc MY { toon ...; }`), so the coprocess command is read as the command it runs.
+ * `coproc` is stripped once, and only after those prefixes: in `coproc MY toon ...` the
+ * word after `coproc` is the command itself, and `coproc time toon ...` runs a program
+ * named `time`, so neither reads as `toon`.
  *
  * @param {string} line
  * @returns {string[]}
  */
 function shellCommands(line) {
-  return line
-    .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+  return line.split(/\|\||&&|\$\(|[|&;()]/).map((command) => {
+    const stripped = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+    const brace = stripped.match(/^coproc\s+(?:[A-Za-z_][A-Za-z0-9_]*\s+)?\{\s+/);
+    if (brace !== null) {
+      return stripped.slice(brace[0].length).replace(/^(?:(?:do|then|else|time|!)\s+|\{\s+)+/, '');
+    }
+    return stripped.replace(/^coproc\s+/, '');
+  });
 }
 
 /**
