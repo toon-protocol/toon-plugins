@@ -74,6 +74,41 @@ test('collects inline code spans and code-block lines that start with the binary
   assert.deepEqual(namedCommands(text, 'toon-client'), [['send']]);
 });
 
+test('a command word with a capital, digit or underscore is collected, as is one before prose punctuation', () => {
+  const text = [
+    'Run `toon Event publish`, `toon event Publish` or `toon nip34 publish`.',
+    'Try `toon event_publish`, or `toon event frobnicate,` in prose.',
+    // `;` and `)` are not stripped by the commandPath regex: ownWords cuts a word at
+    // the first `|&;)` (and shellCommands splits there too), so a word glued to one
+    // is still collected in full. Pin that here, alongside the comma case, so a
+    // future regex edit does not regress it.
+    'Try `toon event frobnicate;` or `toon event frobnicate)` in prose.',
+    'toon event frobnicate; at the start of a prose line.',
+    // A capitalised word glued to a redirection truncates today: ownWords
+    // does not cut at `>`, so `Frobnicate>out.txt` never reaches the
+    // commandPath regex. That split is open #195's ground, so this pins the
+    // current behaviour — update it to ['event', 'Frobnicate'] once #195 lands.
+    'Try `toon event Frobnicate>out.txt` in prose.',
+    'Controls: `toon event publish`, `toon add MyApp`, `toon send g.toon.relay`, `toon event publish 1`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [
+    ['Event', 'publish'],
+    ['event', 'Publish'],
+    ['nip34', 'publish'],
+    ['event_publish'],
+    ['event', 'frobnicate'],
+    ['event', 'frobnicate'],
+    ['event', 'frobnicate'],
+    ['event'], // `Frobnicate>out.txt`: truncated until #195 splits at `>`
+    ['event', 'publish'],
+    ['add', 'MyApp'],
+    ['send'],
+    ['event', 'publish'],
+    ['event', 'frobnicate'], // the prose line, read after the inline spans
+  ]);
+});
+
 test('reads the lowest version of a range from a skill\'s frontmatter', () => {
   assert.equal(lowestVersion(skill('toon_cli', '>=0.3, <0.4'), 'toon_cli'), '0.3.0');
   assert.equal(lowestVersion(skill('toon-client', '>=5.0.2, <6'), 'toon-client'), '5.0.2');
@@ -192,6 +227,40 @@ test('a plain word after a command that lists no subcommands is its argument, no
     'toon@0.3.0 add': 'Usage: toon add [OPTIONS] <APP>\n\nArguments:\n  <APP>\n      --yes\n',
   };
   // clap answers `add echo --help` with the help of `add`.
+  const runHelp = async (binary, version, path) => ({
+    exitCode: 0,
+    stdout: help[`${binary}@${version} ${path.slice(0, 1).join(' ')}`.trim()],
+    stderr: '',
+  });
+
+  assert.deepEqual(await checkRepo(root, runHelp), []);
+});
+
+test('a capitalised subcommand the lowest version lacks fails, instead of passing unchecked', async () => {
+  const root = repo({
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md': sendingWithToonCli(
+      'Run `toon Event publish --kind 1`, not `toon event Publish`.',
+    ),
+  });
+  const { runHelp } = binaries('toon@0.3.0 --version', 'toon@0.3.0 event publish --kind');
+
+  assert.deepEqual(await checkRepo(root, runHelp), [
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md: `toon Event publish` is not a command of toon 0.3.0' +
+      ' (`toon Event publish --help` exited 2): error: unrecognized subcommand',
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md: `toon event Publish` is not a command of toon 0.3.0' +
+      ' (`toon event Publish --help` exited 2): error: unrecognized subcommand',
+  ]);
+});
+
+test('a capitalised word after a command that lists no subcommands is still its argument', async () => {
+  const root = repo({
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md': sendingWithToonCli('Run `toon add MyApp --yes`.'),
+  });
+  const help = {
+    'toon@0.3.0': 'Usage: toon [OPTIONS] <COMMAND>\n\nCommands:\n  add\n',
+    'toon@0.3.0 add': 'Usage: toon add [OPTIONS] <APP>\n\nArguments:\n  <APP>\n      --yes\n',
+  };
+  // clap answers `add MyApp --help` with the help of `add`.
   const runHelp = async (binary, version, path) => ({
     exitCode: 0,
     stdout: help[`${binary}@${version} ${path.slice(0, 1).join(' ')}`.trim()],

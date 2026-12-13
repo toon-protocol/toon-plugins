@@ -56,7 +56,9 @@ export const CLIENTS = {
 /**
  * Every command a skill file names, as its command path: an inline code span that
  * starts with `<binary> `, and a line of a code block that does. The path is the
- * leading plain words; a value (`<placeholder>`, `g.toon.relay`) or a flag ends it.
+ * leading plain words, whatever case or separator they use, with trailing prose
+ * punctuation stripped; a value (`<placeholder>`, `g.toon.relay`), a number, a quoted
+ * word or a flag ends it.
  *
  * @param {string} text
  * @param {string} binary
@@ -284,8 +286,12 @@ function splitCodeBlocks(text) {
 function commandPath(rest) {
   const path = [];
   for (const word of rest.split(/\s+/).filter(Boolean)) {
-    if (!/^[a-z-]+$/.test(word) || word.startsWith('-')) break;
-    path.push(word);
+    // A command word starts with a letter and may carry capitals, digits and
+    // underscores (`Event`, `nip34`, `event_publish`); trailing prose punctuation
+    // (`frobnicate,`) is stripped. The `--help` checks decide whether it exists.
+    const candidate = word.match(/^([A-Za-z][A-Za-z0-9_-]*)(?:[.,:!?]+)?$/)?.[1];
+    if (candidate === undefined) break;
+    path.push(candidate);
   }
   return path;
 }
