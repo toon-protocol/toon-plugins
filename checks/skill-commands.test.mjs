@@ -74,6 +74,31 @@ test('collects inline code spans and code-block lines that start with the binary
   assert.deepEqual(namedCommands(text, 'toon-client'), [['send']]);
 });
 
+test('a command run under chroot is read, with its flags', () => {
+  const text = [
+    'Run `chroot /srv/root toon status --relay r`, or `chroot --userspec=1000:1000 --skip-chdir /srv/root toon up --bogus` in that root.',
+    'With groups: `chroot --groups wheel,dev /srv/root toon version --short`; with an assignment, `FOO=bar chroot /srv/root toon send --amount 5`.',
+    '',
+    '```',
+    'chroot --help /srv/root toon status --relay r',
+    'chroot --version /srv/root toon up --bogus',
+    'chroot --bogus /srv/root toon version --short',
+    'chroot -h /srv/root toon send --amount 5',
+    'chroot --skip-chdir=x /srv/root toon status --relay r',
+    'chroot toon status --relay r',
+    'chroot /srv/root time toon version --short',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['up'], ['version'], ['send']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['version'], flag: '--short' },
+    { command: ['send'], flag: '--amount' },
+  ]);
+});
+
 test('reads the lowest version of a range from a skill\'s frontmatter', () => {
   assert.equal(lowestVersion(skill('toon_cli', '>=0.3, <0.4'), 'toon_cli'), '0.3.0');
   assert.equal(lowestVersion(skill('toon-client', '>=5.0.2, <6'), 'toon-client'), '5.0.2');

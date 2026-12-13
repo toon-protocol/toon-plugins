@@ -129,15 +129,32 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * leading `chroot` with its options and the NEWROOT it runs a command in (with any
+ * variable assignments before it): `chroot --userspec=1000:1000 /srv/root toon up`
+ * runs `toon up`, as does plain `chroot /srv/root toon status`. The options that
+ * still run a command are `--groups` and `--userspec`, whose value may be glued on
+ * with `=` (and may be empty there) or be the next word, and `--skip-chdir`; a `--`
+ * before NEWROOT ends the options, so `chroot -- --skip-chdir toon status` runs
+ * `toon status` in a root named `--skip-chdir`. A `chroot` with an option that runs
+ * no command (`--help`, `--version`), an unknown option, a value given to
+ * `--skip-chdir`, or no command after NEWROOT (it runs a shell) is left as it is,
+ * so nothing after it is read as a command it runs: in `chroot toon status` the
+ * word `toon` is NEWROOT and `status` is the command.
  *
  * @param {string} line
  * @returns {string[]}
  */
 function shellCommands(line) {
-  return line
-    .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+  return line.split(/\|\||&&|\$\(|[|&;()]/).map((command) => {
+    // The shell prefixes come before `chroot`, never after its NEWROOT: in
+    // `chroot /srv/root time toon …` the word after NEWROOT is the program it runs.
+    const rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+    return rest.replace(
+      /^(?:(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*chroot\s+(?:--(?:groups|userspec)=\S*\s+|--(?:groups|userspec)\s+(?!--)\S+\s+|--skip-chdir\s+)*(?:--\s+(?:"[^"]*"|'[^']*'|\S+)|(?:"[^"]*"|'[^']*'|-(?=\s)|[^\s-]\S*))\s+)+(?=\S)/,
+      '',
+    );
+  });
 }
 
 /**
