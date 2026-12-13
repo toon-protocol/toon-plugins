@@ -103,6 +103,14 @@ test('the expression note names the expression syntax literally', () => {
   assert.match(notes.join('\n'), /a \$\{\{ \}\} expression/);
 });
 
+test('continue-on-error: true is carried onto the gate step', () => {
+  const { steps } = gateFromCi(
+    'jobs:\n  gate:\n    steps:\n      - name: Flaky\n        continue-on-error: true\n        run: make flaky\n      - name: Strict\n        run: make strict\n'
+  );
+  assert.equal(steps[0]!.continueOnError, true);
+  assert.equal(steps[1]!.continueOnError, undefined);
+});
+
 // A sandbox whose exec behaves like the sandcastle-agent image's: the script goes to
 // `sh`, which there is dash. dash has no `pipefail`, so a top-level `set` asking for it
 // fails with exit 2 before anything runs, as it did in the AFK runs. Anything else runs
@@ -165,4 +173,29 @@ test('a step containing single quotes survives the quoting', async () => {
   );
   assert.equal(result.failure!.exitCode, 3);
   assert.equal(result.failure!.output.trim(), "one quoted it's it's");
+});
+
+test('a failing continue-on-error step does not fail the gate', async () => {
+  const result = await quietly(() =>
+    runGate(dashLikeSandbox(tmpdir()), [
+      { name: 'flaky', command: 'false', continueOnError: true },
+      { name: 'ok', command: 'true' },
+    ])
+  );
+  assert.equal(result.passed, true);
+  assert.deepEqual(result.ran, ['flaky', 'ok']);
+  assert.equal(result.failure, null);
+});
+
+test('a failing step after a continued one still fails the gate', async () => {
+  const result = await quietly(() =>
+    runGate(dashLikeSandbox(tmpdir()), [
+      { name: 'flaky', command: 'false', continueOnError: true },
+      { name: 'bad', command: 'false' },
+      { name: 'ok', command: 'true' },
+    ])
+  );
+  assert.equal(result.passed, false);
+  assert.deepEqual(result.ran, ['flaky', 'bad']);
+  assert.equal(result.failure!.step, 'bad');
 });
