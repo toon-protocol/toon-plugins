@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under numactl is read, with its flags', () => {
+  const text = [
+    'Run `numactl --cpunodebind=0 toon status --relay r`, or `numactl --interleave=all toon up --bogus`.',
+    '```',
+    'FOO=bar numactl --membind 0,1 --balancing -- toon version --short',
+    'numactl --physcpubind=+0-4 toon send --amount 5',
+    'numactl --show toon status',
+    'numactl --hardware toon status',
+    'numactl --bogus toon status',
+    'numactl --membind toon status',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['up'], ['version'], ['send']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['version'], flag: '--short' },
+    { command: ['send'], flag: '--amount' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 

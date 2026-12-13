@@ -129,15 +129,43 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `numactl` (with any variable assignments before it) is read through to the program it runs:
+ * `numactl --cpunodebind=0 toon status` and `numactl --interleave=all -- toon up` run that
+ * program under a NUMA policy, so its name and flags are the skill's. Only the known
+ * command-running options are read through — the no-argument `--all`/`-a`, `--localalloc`/`-l`
+ * and `--balancing`/`-b`, and `--interleave`/`-i`, `--weighted-interleave`/`-w`,
+ * `--membind`/`-m`, `--cpunodebind`/`-N`, `--physcpubind`/`-C`, `--preferred`/`-p` and
+ * `--preferred-many`/`-P` with their values (`--membind 0,1`, `--physcpubind=+0-4`, `-N0`, a
+ * quoted or `<placeholder>` value), then an optional `--`. A `numactl` that runs no command is
+ * left as it is: `--show`/`-s` and `--hardware`/`-H` only report, `--version` prints and
+ * exits, the shared-memory forms (`--shm`, `--file`, `--shmid`, `--touch`, `--dump`) set a
+ * policy on a segment or file, and an unknown option (`--bogus`, `-x`) is refused, as is a
+ * value option with nothing after it. The word a value option takes is its value even when it
+ * names the binary (`numactl --membind toon status` takes `toon` as the node list), so it is
+ * never read as the program.
  *
  * @param {string} line
  * @returns {string[]}
  */
 function shellCommands(line) {
+  const value = '(?:"[^"]+"|\'[^\']+\'|<[^>\\s]+>|(?!--(?:\\s|$))\\S+)';
+  const option =
+    '(?:--(?:all|localalloc|balancing)' +
+    `|--(?:interleave|weighted-interleave|membind|cpunodebind|physcpubind|preferred|preferred-many)(?:=${value}|\\s+${value})` +
+    `|-(?:[alb]+|[alb]*[iwmNCpP](?:${value}|\\s+${value})?)(?=\\s|$))`;
+  const numactl = new RegExp(
+    '^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|\'[^\']*\'|\\S*)\\s+)*numactl' +
+      `(?:\\s+${option})*(?:\\s+--)?\\s+`,
+  );
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      // A nested `numactl` runs the inner one, so read through each in turn.
+      while (numactl.test(rest)) rest = rest.replace(numactl, '');
+      return rest;
+    });
 }
 
 /**
