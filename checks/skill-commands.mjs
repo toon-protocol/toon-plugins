@@ -129,7 +129,10 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * leading `timeout` with its options and duration (with any variable assignments before
+ * it): `timeout 30 toon up` runs `toon up`. A `timeout` with no duration names no command
+ * it runs, so it is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +140,14 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      command
+        .trimStart()
+        .replace(
+          /^(?:(?:do|then|else|time|!)\s+|(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*timeout\s+(?:(?:--foreground|--preserve-status)\s+|(?:-k|--kill-after|-s|--signal)(?:=\S+|\s+\S+)\s+)*(?:\d+(?:\.\d+)?[smhd]?|inf(?:inity)?)\s+)+/,
+          '',
+        ),
+    );
 }
 
 /**
