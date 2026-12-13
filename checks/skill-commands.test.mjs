@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under taskset is read, with its flags', () => {
+  const text = [
+    'Run `taskset -c 0-3 toon up --foreground` or `taskset 0x3 toon up --bogus`.',
+    '',
+    '```',
+    'taskset --cpu-list=0,2 toon down --force',
+    'HOME="$D" taskset -a -c 0-1 toon version --short',
+    'taskset --bogus toon up --bogus',
+    'taskset -z toon up --bogus',
+    'taskset -p 1234 toon up --bogus',
+    'taskset -c foo toon up --bogus',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['up'], ['up'], ['down'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['up'], flag: '--foreground' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['down'], flag: '--force' },
+    { command: ['version'], flag: '--short' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
