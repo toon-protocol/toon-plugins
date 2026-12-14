@@ -285,6 +285,26 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under npm exec is read, with its flags', () => {
+  const text = [
+    'Run `npm exec -- toon status --relay r`, or `npm x -- toon-client send --amount 5`.',
+    'Or `npm exec --package=@toon-protocol/client -- toon-client up --bogus`,',
+    "or `npm exec -c 'toon version --short'`, or `FOO=1 npm exec --no-install -- toon@latest version`.",
+    'Not `npm exec --version`, `npm exec -- @toon-protocol/client up`, `npm exec -p @toon-protocol/client toon-client up`, or `npm exec toon status --relay r`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 

@@ -129,7 +129,19 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `npm exec` (or its alias `npm x`) is read through to the package executable it runs:
+ * `npm exec [options] -- <package>[@version] [arguments...]`, where `--` stops npm parsing
+ * switches that belong to the executed command, so everything after it is the executable's
+ * own, flags included. With `--package` the word after `--` is a program name (a path to it
+ * names the same command), and `-c`/`--call` names the command as a shell string instead of
+ * a positional word. Without `--package` a scoped package (`@scope/name`) is left alone,
+ * since the binary it provides cannot be read off the package name. Without `--` at all,
+ * npm still parses switches after the package as its own, so such a line is read only when
+ * no switch follows the package. Anything npm answers without running a named executable
+ * -- `--help`/`--version`, an unknown option (`-p` among them: it is `--package` only
+ * under `npx`, and `--parseable` under npm), a value option with no value, and no package
+ * at all -- is left as it is, as is a value on a value-less option.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,8 +149,151 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      // A nested `npm exec -- npm exec -- ...` runs the inner one, so read
+      // through each in turn; variable assignments are the shell's only before the first.
+      for (let first = true; ; first = false) {
+        const inner = withoutNpmExec(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
 }
+
+/**
+ * The command and arguments a leading `npm exec` runs, or null when `command`
+ * does not start with a form of it that runs one (see `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutNpmExec(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*npm\s+(?:exec|x)\s+/
+    : /^npm\s+(?:exec|x)\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+  let rest = command.slice(head[0].length);
+  // The next word of `rest` and what follows it, or null at the end. A word may be
+  // quoted whole or in part, as an option value is: `-c 'toon status --relay r'`.
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  const flags = new Set(['y',
+    'yes', 'no', 'no-install', 'ws', 'workspaces', 'include-workspace-root']);
+  // No `p`: `-p` is `--package` only under `npx`; under npm it is `--parseable`.
+  const values = new Set(['package', 'c', 'call', 'w', 'workspace',
+    'shell', 'script-shell']);
+  let packaged = false;
+  let call = null;
+  let separated = false;
+  // Options, then the package or program: the first word that is not an option,
+  // which a `--` may introduce.
+  for (;;) {
+    const saved = rest;
+    const word = take();
+    if (word === null) break;
+    if (word === '--') { separated = true; break; }
+    if (!word.startsWith('-') || word === '-') {
+      rest = saved;
+      break;
+    }
+    if (word.startsWith('--')) {
+      const eq = word.indexOf('=');
+      const name = eq === -1 ? word.slice(2) : word.slice(2, eq);
+      const value = eq === -1 ? null : word.slice(eq + 1);
+      if (flags.has(name)) {
+        if (value !== null) return null;
+      } else if (values.has(name)) {
+        const given = value === null ? take() : value;
+        if (given === null || unquote(given) === '') return null;
+        if (name === 'package') packaged = true;
+        if (name === 'call') {
+          if (call !== null) return null;
+          call = unquote(given);
+        }
+      } else {
+        return null; // an unknown option, `--help`/`--version` among them
+      }
+      continue;
+    }
+    if (word === '-ws') continue; // npm's two-letter short for `--workspaces`
+    // Short options bundle (`-yp pkg`); a value option takes the rest of the word,
+    // after an optional `=`, or the next word whatever it starts with.
+    let consumed = false;
+    for (let i = 1; i < word.length; i += 1) {
+      const name = word[i];
+      if (flags.has(name)) continue;
+      if (!values.has(name)) return null;
+      const glued = word.slice(i + 1).replace(/^=/, '');
+      const given = glued === '' ? take() : glued;
+      if (given === null || unquote(given) === '') return null;
+      if (name === 'c') {
+        if (call !== null) return null;
+        call = unquote(given);
+      }
+      consumed = true;
+      break;
+    }
+    if (!consumed && word.length === 1) return null;
+  }
+  if (call !== null) {
+    // `--call` may not be mixed with positional arguments, so a word after the
+    // options names nothing this check can read; the call string is the command.
+    return rest.trim() === '' ? call.trim() : null;
+  }
+  const program = take();
+  if (program === null) return null;
+  // Without `--`, npm parses a switch after the package as its own (that is
+  // what `--` suppresses), so a flag there is not the executable's to check.
+  if (!separated) {
+    for (const word of rest.split(/\s+/).filter(Boolean)) {
+      if (word === '--') break;
+      if (word.startsWith('-') && word !== '-') return null;
+    }
+  }
+  if (packaged) {
+    // The word is a program name here, not a package: an `@` in it is no
+    // version this check can strip, so such a word names nothing it can read.
+    if (unquote(program).includes('@')) return null;
+    return named(program, rest, unquote);
+  }
+  const executable = unquote(program);
+  // A scoped package or a path names no binary this check can read off the word.
+  if (executable.includes('/') || executable.startsWith('-') || /\s/.test(executable)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(executable)) return null;
+  const at = executable.indexOf('@');
+  const name = at === -1 ? executable : executable.slice(0, at);
+  if (name === '' || (at !== -1 && executable.slice(at + 1) === '')) return null;
+  return rest === '' ? name : `${name} ${rest}`;
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program or a trailing slash names
+ * none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name === '-' || /\s/.test(program) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
+}
+
 
 /**
  * The contents of the inline code spans of `text`, as CommonMark reads them: a run of n
