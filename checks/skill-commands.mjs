@@ -129,7 +129,17 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `yarn dlx` is read through to the package executable it runs:
+ * `yarn dlx [options] <package>[@version] [arguments...]`, where the options come
+ * before the package and everything from the package on is the executable's own,
+ * flags included. With `-p`/`--package` the word after the options is a program
+ * name (a path to it names the same command). Without `-p` a scoped package
+ * (`@scope/name`) is left alone, since the binary it provides cannot be read off
+ * the package name. Anything yarn answers without running a named executable --
+ * `--help`, an unknown option, a value option with no value, a `yarn` command
+ * that is not `dlx`, and no package at all -- is left as it is, as is a value on
+ * a value-less option, which no skill needs to write.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +147,124 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      // A nested `yarn dlx yarn dlx ...` names the inner one as its package, so read
+      // through each in turn; variable assignments are the shell's only before the first.
+      for (let first = true; ; first = false) {
+        const inner = withoutYarnDlx(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `yarn dlx` runs, or null when `command`
+ * does not start with a form of it that runs one (see `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutYarnDlx(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?yarn(?:pkg)?\s+dlx\s+/
+    : /^(?:\S+\/)?yarn(?:pkg)?\s+dlx\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  // The next word of `rest` and what follows it, or null at the end. A word may be
+  // quoted whole or in part, as an option value is.
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  let packaged = false;
+  // Options, then the package or program: the first word that is not an option,
+  // which a `--` may introduce.
+  for (;;) {
+    const saved = rest;
+    const word = take();
+    if (word === null) break;
+    if (word === '--') break;
+    if (!word.startsWith('-') || word === '-') {
+      rest = saved;
+      break;
+    }
+    if (word.startsWith('--')) {
+      const eq = word.indexOf('=');
+      const name = eq === -1 ? word.slice(2) : word.slice(2, eq);
+      const value = eq === -1 ? null : word.slice(eq + 1);
+      if (name === 'quiet') {
+        if (value !== null) return null;
+      } else if (name === 'package') {
+        const given = value === null ? take() : value;
+        if (given === null || unquote(given) === '') return null;
+        packaged = true;
+      } else {
+        return null; // an unknown option, `--help` among them
+      }
+      continue;
+    }
+    // Short options bundle (`-qp pkg`); `-p` takes its value after an `=` or as
+    // the next word, never glued to the letter.
+    let consumed = false;
+    for (let i = 1; i < word.length; i += 1) {
+      const name = word[i];
+      if (name === 'q') continue;
+      if (name !== 'p') return null;
+      const glued = word.slice(i + 1);
+      if (glued !== '' && !glued.startsWith('=')) return null;
+      const given = glued === '' ? take() : glued.slice(1);
+      if (given === null || unquote(given) === '') return null;
+      packaged = true;
+      consumed = true;
+      break;
+    }
+    if (!consumed && word.length === 1) return null;
+  }
+  const program = take();
+  if (program === null) return null;
+  if (packaged) {
+    // The word is a program name here, not a package: an `@` in it is no
+    // version this check can strip, so such a word names nothing it can read.
+    if (unquote(program).includes('@')) return null;
+    return named(program, rest, unquote);
+  }
+
+  const executable = unquote(program);
+  // A scoped package or a path names no binary this check can read off the word.
+  if (executable.includes('/') || executable.startsWith('-') || /\s/.test(executable)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(executable)) return null;
+  const at = executable.indexOf('@');
+  const name = at === -1 ? executable : executable.slice(0, at);
+  if (name === '' || (at !== -1 && executable.slice(at + 1) === '')) return null;
+  return rest === '' ? name : `${name} ${rest}`;
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program or a trailing slash names
+ * none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name === '-' || /\s/.test(program) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**

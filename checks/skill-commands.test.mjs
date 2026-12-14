@@ -285,6 +285,26 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under yarn dlx is read, with its flags', () => {
+  const text = [
+    'Run `yarn dlx toon status --relay r`, or `yarn dlx --quiet toon-client send --amount 5`.',
+    'Or `yarn dlx -p @toon-protocol/client toon-client up --bogus`,',
+    'or `FOO=1 yarn dlx toon@latest version`, or `yarnpkg dlx -qp=toon toon version --short`.',
+    'Not `yarn dlx --help`, `yarn install toon`, `yarn dlx @toon-protocol/client up`, or `yarn dlx --bogus toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
