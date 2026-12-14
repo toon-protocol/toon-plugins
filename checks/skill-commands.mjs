@@ -129,7 +129,19 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `dotenvx run` is read through to the command it runs with the variables
+ * of an env file in its environment: `dotenvx run [options] -- command
+ * [...args]`, where `-o`/`--overload`, `--strict`, `--verbose`, `--debug`
+ * and `--quiet` take no value, `-e`/`--env`, `-f`/`--env-file`/`--file`,
+ * `-fv`/`--env-vault-file` and `-fk`/`--keys-file` take one or more
+ * values, and `--convention` and `--ignore` take one value (attached,
+ * after `=`, or as the next word), and everything after the `--` is the
+ * command's own, flags included; a path to the command names the same
+ * command. Anything dotenvx answers without running a named command --
+ * another subcommand, `-h`/`--help`, no `--` before the command, an
+ * unknown option, a value option with a missing, empty or option-like
+ * value, and no command after the `--` -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +149,122 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutDotenvxRun(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `dotenvx run` runs, or null when
+ * `command` does not start with a form of it that runs one (see
+ * `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutDotenvxRun(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?dotenvx\s+run\s+/
+    : /^(?:\S+\/)?dotenvx\s+run\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  const valueOk = (value) => {
+    if (value === null) return false;
+    const v = unquote(value);
+    return v !== '' && !v.startsWith('-');
+  };
+
+  const moreValues = () => {
+    for (;;) {
+      const saved = rest;
+      const word = take();
+      if (word === null || unquote(word).startsWith('-')) {
+        rest = saved;
+        return;
+      }
+    }
+  };
+  for (;;) {
+    const word = take();
+    if (word === null) return null;
+    const option = unquote(word);
+    if (option === '--') {
+      const program = take();
+      if (program === null) return null;
+      return named(program, rest, unquote);
+    }
+    if (['--overload', '--strict', '--verbose', '--debug', '--quiet'].includes(option)) continue;
+    const variadic = ['--env', '--env-file', '--file', '--env-vault-file', '--keys-file'];
+    const single = ['--convention', '--ignore'];
+    if (variadic.includes(option) || single.includes(option)) {
+      if (!valueOk(take())) return null;
+      if (variadic.includes(option)) moreValues();
+      continue;
+    }
+    const attached = option.match(/^(--[a-z][a-z-]*)=(.+)$/);
+    if (attached !== null && (variadic.includes(attached[1]) || single.includes(attached[1]))) {
+      if (attached[2] === '') return null;
+      if (variadic.includes(attached[1])) moreValues();
+      continue;
+    }
+    if (/^-[A-Za-z]/.test(option)) {
+      const chars = option.slice(1);
+      let ok = true;
+      for (let i = 0; i < chars.length; i += 1) {
+        const c = chars[i];
+        if (c === 'o') continue;
+        if (c === 'e' || c === 'f') {
+          let tail = chars.slice(i + 1);
+          if (c === 'f' && (tail.startsWith('v') || tail.startsWith('k'))) tail = tail.slice(1);
+          const v = tail !== '' ? tail.replace(/^=/, '') : take();
+          if (!valueOk(v)) { ok = false; break; }
+          moreValues();
+          break;
+        }
+        ok = false;
+        break;
+      }
+      if (!ok) return null;
+      continue;
+    }
+    return null;
+  }
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program, an option, an
+ * assignment or a trailing slash names none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name.startsWith('-') || /\s/.test(program)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**
