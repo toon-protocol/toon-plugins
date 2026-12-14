@@ -129,7 +129,18 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `watchexec` is read through to the command it runs on changes: its options come before the
+ * command (`watchexec -r -w src -- toon up`, `watchexec --debounce 500ms toon status`), a
+ * `--` separates them from the command, and short value options may carry their value
+ * attached (`-wsrc`, `-e rs,toml`). The optional-value long options (`--clear`, `--poll`,
+ * `--force-poll`, `--log-file`, `--notify`) are read bare only before another option or
+ * `--`, or with their value after `=` (`--clear=reset`, `--poll=1s`): a bare one before a
+ * plain word may take that word as its value instead of running it. Anything `watchexec`
+ * itself answers or refuses without running a command -- `-h`/`--help`, `-V`/`--version`,
+ * `--completions`, `--manual`, `--only-emit-events`, an `@argfile` first argument (its
+ * contents are not in the line), an unknown option, a value option with no value, and no
+ * command at all -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +148,146 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      // A nested `watchexec` runs the inner one as its command, so read through each
+      // in turn; variable assignments are the shell's only before the first.
+      for (let first = true; ; first = false) {
+        const inner = withoutWatchexec(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command a leading `watchexec` runs, or null when `command` does not start with a
+ * form of it that runs one (see `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutWatchexec(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*watchexec\s+/
+    : /^watchexec\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+  let rest = command.slice(head[0].length);
+  // The next word of `rest` and what follows it, or null at the end. A word may be
+  // quoted whole or in part, as an option value is: `--shell="zsh -x"`.
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  // A separate option value: present, and not another option (a lone `-` is a value,
+  // as `--watch-file -` reads the paths from stdin).
+  const takeValue = () => {
+    const value = take();
+    return value !== null && (value === '-' || !value.startsWith('-')) ? value : null;
+  };
+  const longValue = new Set([
+    'color', 'debounce', 'delay-run', 'emit-events-to', 'env', 'exts', 'filter',
+    'filter-file', 'filter-prog', 'fs-events', 'ignore', 'ignore-file', 'initial-events',
+    'map-signal', 'on-busy-update', 'project-origin', 'shell', 'signal', 'socket',
+    'stop-signal', 'stop-timeout', 'timeout', 'watch', 'watch-file', 'watch-non-recursive',
+    'workdir', 'wrap-process',
+  ]);
+  const longOptional = new Set(['clear', 'force-poll', 'log-file', 'notify', 'poll']);
+  const longFlag = new Set([
+    'bell', 'exit-on-error', 'ignore-nothing', 'interactive', 'no-default-ignore',
+    'no-discover-ignore', 'no-follow-symlinks', 'no-global-ignore', 'no-meta',
+    'no-process-group', 'no-project-ignore', 'no-vcs-ignore', 'postpone', 'print-events',
+    'quiet', 'restart', 'stdin-quit', 'timings', 'verbose', 'quote',
+  ]);
+  for (let first = true; ; first = false) {
+    const word = take();
+    if (word === null) return null; // no command: `watchexec` runs nothing on changes
+    if (first && word.startsWith('@')) return null; // an argfile: not in the line to read
+    if (word === '--') {
+      const program = take();
+      if (program === null || program.startsWith('-')) return null;
+      return named(program, rest, unquote);
+    }
+    if (word.startsWith('--')) {
+      const eq = word.indexOf('=');
+      const name = eq === -1 ? word.slice(2) : word.slice(2, eq);
+      const value = eq === -1 ? null : word.slice(eq + 1);
+      if (longFlag.has(name)) {
+        if (value !== null) return null;
+        continue;
+      }
+      if (longOptional.has(name)) {
+        if (value !== null) {
+          if (value === '') return null;
+          continue;
+        }
+        // Bare, it may take the next plain word as its value; only an option or
+        // `--` after it leaves the command where it looks.
+        if (!rest.startsWith('-')) return null;
+        continue;
+      }
+      if (longValue.has(name)) {
+        if (value !== null) {
+          if (value === '') return null;
+          continue;
+        }
+        if (takeValue() === null) return null;
+        continue;
+      }
+      return null; // `--help`, `--version`, `--completions`, an unknown option, ...
+    }
+    if (word.startsWith('-')) {
+      if (word === '-') return null;
+      const chars = word.slice(1);
+      for (let i = 0; i < chars.length; i += 1) {
+        const char = chars[i];
+        if ('InpQqrv'.includes(char)) continue;
+        // `-c`/`-N` take an optional value, so each is read only ending its cluster
+        // (`-rc`, never `-cr`, whose `r` would be the value); `-c make` is documented.
+        if (char === 'c' || char === 'N') {
+          if (i !== chars.length - 1) return null;
+          continue;
+        }
+        if ('deEfijoswWF'.includes(char)) {
+          const attached = chars.slice(i + 1).replace(/^=/, '');
+          if (attached !== '') {
+            break;
+          }
+          if (chars.slice(i + 1) !== '') return null; // `-w=` names no value
+          if (takeValue() === null) return null;
+          break;
+        }
+        return null; // `-h`, `-V`, an unknown short option, ...
+      }
+      continue;
+    }
+    return named(word, rest, unquote);
+  }
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program or a trailing slash names
+ * none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || /\s/.test(program) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**

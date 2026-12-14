@@ -291,6 +291,21 @@ test('prose is not split at a shell operator, only spans and code-block lines ar
   assert.deepEqual(namedCommands(text, 'toon'), []);
 });
 
+test('a command run under watchexec is read, with its flags', () => {
+  const text = [
+    'Run `watchexec toon status --relay r`, `watchexec -r -w src -- toon up --bogus` or',
+    '`watchexec --debounce 500ms -e rs,toml toon version --short`, not `watchexec --help toon status`,',
+    '`watchexec --only-emit-events toon status` or `watchexec --poll toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['up'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['version'], flag: '--short' },
+  ]);
+});
+
 test('a double-backtick span is one span, and a flag before a full stop or comma is still a flag', () => {
   const text = 'Use ``toon send `r` --max-fee 3`` here, then `toon-client send g.r --json`, or `toon-client send g.r --json.`';
 
