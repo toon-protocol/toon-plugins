@@ -129,7 +129,13 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `proxychains` or `proxychains4` is read through to the command it runs through a
+ * proxy: `proxychains [-f config_file] [-q] command [...args]`, where everything
+ * from the command on is its own, flags included; a path to the command names the
+ * same command. Anything proxychains answers without running a named command --
+ * an option other than `-f`/`-q`, a `-f` with no config file, and no command at
+ * all -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +143,80 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      // A nested `proxychains proxychains4 ...` names the inner one as its
+      // command, so read through each in turn; variable assignments are the
+      // shell's only before the first.
+      for (let first = true; ; first = false) {
+        const inner = withoutProxychains(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `proxychains`/`proxychains4` runs, or null
+ * when `command` does not start with a form of it that runs one (see
+ * `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutProxychains(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?proxychains4?\s+/
+    : /^(?:\S+\/)?proxychains4?\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  // The next word of `rest` and what follows it, or null at the end. A word may be
+  // quoted whole or in part, as a config file with a space in it is.
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  for (;;) {
+    const word = take();
+    if (word === null) return null;
+    const option = unquote(word);
+    if (option === '-q') continue;
+    if (option === '-f') {
+      const config = take();
+      // A `-f` whose config file is missing, empty or another option names no
+      // config proxychains would load before running a command.
+      if (config === null || unquote(config) === '' || unquote(config).startsWith('-')) return null;
+      continue;
+    }
+    return named(word, rest, unquote);
+  }
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program, an option, an
+ * assignment or a trailing slash names none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name.startsWith('-') || /\s/.test(program)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**
