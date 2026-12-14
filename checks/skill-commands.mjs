@@ -129,7 +129,24 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `docker run` is read through to the command it runs in the container:
+ * `docker run [options] image command [...args]`, where the image is the
+ * first word that is not an option and everything after it is the
+ * command's own, flags included; a path to the command names the same
+ * command. The options read here are the common ones: `-d`/`--detach`,
+ * `-i`/`--interactive`, `-t`/`--tty`, `-P`/`--publish-all`, `--rm`,
+ * `--privileged`, `--init` and `--read-only` take no value, and
+ * `-a`/`--attach`, `-e`/`--env`, `--env-file`, `-h`/`--hostname`,
+ * `-l`/`--label`, `-m`/`--memory`, `--name`, `--network`, `-p`/`--publish`,
+ * `--pull`, `--restart`, `-u`/`--user`, `-v`/`--volume`, `-w`/`--workdir`
+ * and the other value options listed in the reader take a value
+ * (attached, after `=`, or as the next word). `--entrypoint` names the
+ * program instead, and the words after the image are then only its
+ * arguments. Anything docker answers without running a named command -- another
+ * subcommand, `--help`, an unknown option, a value option with a missing,
+ * empty or option-like value, an image with no command after it and no
+ * entrypoint, and no image at all -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +154,124 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutDockerRun(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `docker run` runs in its container, or
+ * null when `command` does not start with a form of it that names one (see
+ * `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutDockerRun(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?docker\s+run\s+/
+    : /^(?:\S+\/)?docker\s+run\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  const valueOk = (value) => {
+    if (value === null) return false;
+    const v = unquote(value);
+    return v !== '' && !v.startsWith('-');
+  };
+
+  const noValue = ['--detach', '--interactive', '--tty', '--publish-all', '--rm', '--privileged', '--init', '--read-only', '--no-healthcheck', '--oom-kill-disable'];
+  const takesValue = ['--attach', '--env', '--env-file', '--hostname', '--label', '--label-file', '--memory', '--name', '--network', '--network-alias', '--publish', '--expose', '--pull', '--restart', '--user', '--volume', '--workdir', '--entrypoint', '--platform', '--add-host', '--cap-add', '--cap-drop', '--device', '--dns', '--dns-option', '--dns-search', '--group-add', '--ip', '--ip6', '--mac-address', '--memory-swap', '--cpus', '--cpu-shares', '--pids-limit', '--shm-size', '--stop-signal', '--stop-timeout', '--tmpfs', '--ulimit', '--volume-driver', '--volumes-from', '--runtime', '--security-opt', '--sysctl', '--log-driver', '--log-opt', '--health-cmd', '--health-interval', '--health-retries', '--health-start-period', '--health-timeout', '--cidfile', '--detach-keys', '--gpus', '--mount', '--domainname', '--cgroup-parent', '--storage-opt', '--isolation', '--annotation', '--blkio-weight', '--device-cgroup-rule', '--cpu-period', '--cpu-quota', '--cpu-rt-period', '--cpu-rt-runtime', '--cpuset-cpus', '--cpuset-mems', '--kernel-memory', '--memory-reservation', '--memory-swappiness', '--oom-score-adj'];
+  let entrypoint = null;
+  for (;;) {
+    const word = take();
+    if (word === null) return null;
+    const option = unquote(word);
+    if (option === '--') {
+      const image = take();
+      if (image === null || unquote(image) === '') return null;
+      if (entrypoint !== null) return named(entrypoint, rest, unquote);
+      const program = take();
+      if (program === null) return null;
+      return named(program, rest, unquote);
+    }
+    if (!option.startsWith('-')) {
+      // The first word that is not an option is the image; what follows it is
+      // the command, unless --entrypoint already named the program and the
+      // words after the image are only its arguments.
+      if (option === '') return null;
+      if (entrypoint !== null) return named(entrypoint, rest, unquote);
+      const program = take();
+      if (program === null) return null;
+      return named(program, rest, unquote);
+    }
+    if (noValue.includes(option)) continue;
+    if (takesValue.includes(option)) {
+      const value = take();
+      if (!valueOk(value)) return null;
+      if (option === '--entrypoint') entrypoint = value;
+      continue;
+    }
+    const attached = option.match(/^(--[a-z][a-z0-9-]*)=(.+)$/);
+    if (attached !== null && takesValue.includes(attached[1])) {
+      if (!valueOk(attached[2])) return null;
+      if (attached[1] === '--entrypoint') entrypoint = attached[2];
+      continue;
+    }
+    if (/^-[A-Za-z]/.test(option)) {
+      const chars = option.slice(1);
+      let ok = true;
+      for (let i = 0; i < chars.length; i += 1) {
+        const c = chars[i];
+        if ('ditP'.includes(c)) continue;
+        if ('acehlmpuvw'.includes(c)) {
+          const v = i + 1 < chars.length ? chars.slice(i + 1).replace(/^=/, '') : take();
+          if (!valueOk(v)) ok = false;
+          break;
+        }
+        ok = false;
+        break;
+      }
+      if (!ok) return null;
+      continue;
+    }
+    return null;
+  }
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program, an option, an
+ * assignment or a trailing slash names none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name.startsWith('-') || /\s/.test(program)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**
