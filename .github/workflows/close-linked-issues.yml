@@ -55,8 +55,17 @@ jobs:
 
           # The body's closing keywords too, since GitHub sometimes doesn't link one.
           # Only a bare `#N` counts, which means an issue in this repository.
+          # Code and HTML comments do not count: a `Closes #N` quoted in a fenced
+          # block, an inline code span or a comment is an example, not a closing
+          # reference, and GitHub's own parser ignores it too — grepping the raw
+          # body closed that issue.
           body=$(gh pr view "$PR" -R "$REPO" --json body --jq .body)
-          parsed=$(grep -oiE '(^|[^[:alnum:]_])(close[sd]?|fix(e[sd])?|resolve[sd]?):?[[:space:]]+#[0-9]+' <<<"$body" \
+          prose=$(printf '%s\n' "$body" | perl -ne '
+            if (!$fence && /^ {0,3}(`{3,}|~{3,})/) { $fence = $1; next }
+            if ($fence && /^ {0,3}(`{3,}|~{3,})[ \t]*$/ && substr($1, 0, 1) eq substr($fence, 0, 1) && length($1) >= length($fence)) { $fence = undef; next }
+            print unless $fence;
+          ' | perl -0777 -pe 's/<!--.*?-->//gs; s/<!--.*\z//s' | sed -E 's/`+[^`]*`+//g')
+          parsed=$(grep -oiE '(^|[^[:alnum:]_])(close[sd]?|fix(e[sd])?|resolve[sd]?):?[[:space:]]+#[0-9]+' <<<"$prose" \
             | grep -oE '[0-9]+$' || true)
 
           numbers=$(printf '%s\n%s\n' "$linked" "$parsed" | grep -E '^[0-9]+$' | sort -un || true)
