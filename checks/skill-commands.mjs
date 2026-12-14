@@ -129,7 +129,20 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `pdm run` is read through to the command it runs with local packages loaded:
+ * `pdm [global options] run [run options] command [...args]`, where the global
+ * `-v`/`--verbose`, `-q`/`--quiet`, `--no-cache`, `-I`/`--ignore-python` and
+ * `-n`/`--non-interactive` and the run `-g`/`--global`, `-s`/`--site-packages`
+ * and `--recreate` take no value, the global `-c`/`--config` and `--pep582` and
+ * the run `-p`/`--project`, `-k`/`--skip`, `--venv`, `--env`, `--env-file` and
+ * `--working-dir` take a value (attached, after `=`, or as the next word), and
+ * everything from the command on is its own, flags included; a path to the
+ * command names the same command. Anything PDM answers without running a named
+ * command -- `-h`/`--help`, `-V`/`--version`, another subcommand, `-l`/`--list`
+ * or `-j`/`--json` listing the scripts, an unknown option, a value option with
+ * a missing, empty or option-like value, and no command at all -- is left as
+ * it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +150,114 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutPdmRun(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `pdm run` runs, or null when `command`
+ * does not start with a form of it that runs one (see `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutPdmRun(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?pdm\s+/
+    : /^(?:\S+\/)?pdm\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  const valueOk = (value) => {
+    if (value === null) return false;
+    const v = unquote(value);
+    return v !== '' && !v.startsWith('-');
+  };
+
+  let seenRun = false;
+  for (;;) {
+    const word = take();
+    if (word === null) return null;
+    const option = unquote(word);
+    if (!seenRun && option === 'run') { seenRun = true; continue; }
+    const noValue = seenRun
+      ? ['--verbose', '--quiet', '--global', '--site-packages', '--recreate']
+      : ['--verbose', '--quiet', '--no-cache', '--ignore-python', '--non-interactive'];
+    if (noValue.includes(option)) continue;
+    const valueLong = seenRun
+      ? ['--project', '--skip', '--venv', '--env', '--env-file', '--working-dir']
+      : ['--config', '--pep582'];
+    const attached = option.match(/^(--[a-z][a-z-]*)=(.+)$/);
+    if (valueLong.includes(option)) {
+      if (!valueOk(take())) return null;
+      continue;
+    }
+    if (attached !== null && valueLong.includes(attached[1])) {
+      if (!valueOk(attached[2])) return null;
+      continue;
+    }
+    if (/^-[A-Za-z]+$/.test(option) || /^-[A-Za-z].+$/.test(option)) {
+      // A short-option cluster: value options swallow the rest of the word, or
+      // the next word when nothing is attached.
+      const chars = option.slice(1);
+      let ok = true;
+      for (let i = 0; i < chars.length; i += 1) {
+        const c = chars[i];
+        const plain = seenRun ? 'vqgs' : 'vqIn';
+        const valued = seenRun ? 'pk' : 'c';
+        if (plain.includes(c)) continue;
+        if (valued.includes(c)) {
+          const v = i + 1 < chars.length ? chars.slice(i + 1) : take();
+          if (!valueOk(v)) ok = false;
+          break;
+        }
+        ok = false;
+        break;
+      }
+      if (!ok) return null;
+      continue;
+    }
+    // Before `run`, any other word is another PDM subcommand; after it, the
+    // first such word is the command PDM runs.
+    if (!seenRun) return null;
+    return named(word, rest, unquote);
+  }
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program, an option, an
+ * assignment or a trailing slash names none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name.startsWith('-') || /\s/.test(program)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**
