@@ -285,6 +285,24 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under nodemon --exec is read, with its flags', () => {
+  const text = [
+    "Run `nodemon --exec 'toon status --relay r'`, or `nodemon -x 'toon-client up --bogus'`.",
+    'Or `nodemon --exec toon status`, or `nodemon --exec toon status -- --relay r`.',
+    'Not `nodemon script.js`, `nodemon --exec toon status --relay r`, or `nodemon --help`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['status'], ['status']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['status'], flag: '--relay' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 

@@ -137,7 +137,140 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''))
+    .map(withoutNodemon);
+}
+
+/**
+ * The command a leading `nodemon --exec`/`-x` runs, or `command` unchanged when it does not
+ * name one this check can read. nodemon's usage is `nodemon [options] [script] [args]`; with
+ * `--exec app` it executes the script with `app` instead of node, and `app` may itself be a
+ * quoted command (`--exec "python -v" app.py`, `--exec "make build"`), so the command run is
+ * the exec words followed by the script, if any, and the arguments after `--`, which nodemon
+ * stops slurping and passes on. So `--exec 'toon status --relay r'`, `--exec toon status` and
+ * `--exec toon status -- --relay r` all run `toon status` with its flags. A switch after the
+ * script with no `--` is still nodemon's to slurp, and a second plain word after `--watch` or
+ * `--ignore` may be another watched path rather than an argument, so either is left alone, as
+ * is anything nodemon answers without running the exec command (`--help`/`--version`), an
+ * option this check does not know, a missing or empty option value, a repeated `--exec`, and
+ * plain `nodemon script`, which runs the script with node, not as a command of its own.
+ *
+ * @param {string} command
+ * @returns {string}
+ */
+function withoutNodemon(command) {
+  const words = shellWords(command.replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)+/, ''));
+  if (words === null || words.length === 0) return command;
+  if (words[0].split('/').at(-1) !== 'nodemon') return command;
+  if (words.slice(1).some((word) => /[<>|&;()`$]/.test(word))) return command;
+  const valueOptions = new Set(['watch', 'ignore', 'ext', 'config', 'delay', 'signal', 'cwd', 'restartable']);
+  const flagOptions = new Set(['quiet', 'verbose', 'legacy-watch', 'exitcrash', 'no-stdin', 'on-change-only']);
+  const valueShorts = new Map([['w', 'watch'], ['i', 'ignore'], ['e', 'ext'], ['d', 'delay'], ['s', 'signal']]);
+  const flagShorts = new Set(['q', 'V', 'L']);
+  let exec = null;
+  let script = null;
+  let watched = false;
+  const passed = [];
+  let afterDashDash = false;
+  for (let i = 1; i < words.length; i += 1) {
+    const word = words[i];
+    if (afterDashDash) {
+      passed.push(word);
+      continue;
+    }
+    if (word === '--') {
+      afterDashDash = true;
+      continue;
+    }
+    if (script !== null) {
+      if (word.startsWith('-') || watched) return command;
+      passed.push(word);
+      continue;
+    }
+    if (!word.startsWith('-') || word === '-') {
+      script = word;
+      continue;
+    }
+    if (word.startsWith('--')) {
+      const eq = word.indexOf('=');
+      const name = eq === -1 ? word.slice(2) : word.slice(2, eq);
+      const inline = eq === -1 ? null : word.slice(eq + 1);
+      if (flagOptions.has(name)) {
+        if (inline !== null) return command;
+        continue;
+      }
+      if (name !== 'exec' && !valueOptions.has(name)) return command;
+      const value = inline ?? words[++i];
+      if (value === undefined || value === '') return command;
+      if (name === 'exec') {
+        if (exec !== null) return command;
+        exec = value;
+      }
+      if (name === 'watch' || name === 'ignore') watched = true;
+      continue;
+    }
+    // Short options bundle; a value option takes the rest of the word, or the next word.
+    let rest = word.slice(1);
+    while (rest !== '') {
+      const letter = rest[0];
+      if (flagShorts.has(letter)) {
+        rest = rest.slice(1);
+        continue;
+      }
+      if (letter !== 'x' && !valueShorts.has(letter)) return command;
+      const value = rest.length > 1 ? rest.slice(1).replace(/^=/, '') : words[++i];
+      if (value === undefined || value === '') return command;
+      if (letter === 'x') {
+        if (exec !== null) return command;
+        exec = value;
+      }
+      if (valueShorts.get(letter) === 'watch' || valueShorts.get(letter) === 'ignore') watched = true;
+      rest = '';
+    }
+  }
+  if (exec === null) return command;
+  const inner = shellWords(exec.replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)+/, ''));
+  if (inner === null || inner.length === 0) return command;
+  if (inner.some((word) => /[|&;()<>'"`$\\]/.test(word))) return command;
+  const run = [inner[0].split('/').at(-1), ...inner.slice(1), ...(script === null ? [] : [script]), ...passed];
+  return withoutNodemon(run.join(' '));
+}
+
+/**
+ * The words of a shell command, with single and double quotes removed, or null when a quote
+ * is left open.
+ *
+ * @param {string} command
+ * @returns {string[] | null}
+ */
+function shellWords(command) {
+  const words = [];
+  let word = null;
+  let quote = null;
+  for (let i = 0; i < command.length; i += 1) {
+    const char = command[i];
+    if (quote === "'") {
+      if (char === "'") quote = null;
+      else word += char;
+    } else if (quote === '"') {
+      if (char === '"') quote = null;
+      else if (char === '\\' && i + 1 < command.length) word += command[++i];
+      else word += char;
+    } else if (char === "'" || char === '"') {
+      quote = char;
+      word ??= '';
+    } else if (/\s/.test(char)) {
+      if (word !== null) words.push(word);
+      word = null;
+    } else if (char === '\\' && i + 1 < command.length) {
+      word = (word ?? '') + command[++i];
+    } else {
+      word = (word ?? '') + char;
+    }
+  }
+  if (quote !== null) return null;
+  if (word !== null) words.push(word);
+  return words;
 }
 
 /**
