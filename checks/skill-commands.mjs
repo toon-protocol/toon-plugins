@@ -129,7 +129,13 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `eatmydata` is read through to the command it runs: `eatmydata [--] command [...args]`,
+ * where the optional `--` is a command separator eatmydata ignores, the command may be a
+ * path (which names the same command), and everything after it is the command's own, flags
+ * included. eatmydata takes no options of its own, so an option-like word where the command
+ * belongs -- like no command at all, an assignment, a quoted multi-word program or a
+ * trailing slash -- names no command this check can read and is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +143,56 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutEatmydata(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `eatmydata` runs, or null when `command` does not
+ * start with a form of it that runs one (see `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutEatmydata(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?eatmydata\s+(?:--\s+)?/
+    : /^(?:\S+\/)?eatmydata\s+(?:--\s+)?/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  const rest = command.slice(head[0].length);
+  const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+    ?? rest.match(/^\S+(?:\s+|$)/);
+  if (word === null) return null;
+  const unquote = (w) =>
+    /^'[^']*'$/.test(w) || /^"[^"]*"$/.test(w) ? w.slice(1, -1) : w;
+  return named(word[0].trimEnd(), rest.slice(word[0].length), unquote);
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program, an option, an
+ * assignment or a trailing slash names none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name.startsWith('-') || /\s/.test(program)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**
