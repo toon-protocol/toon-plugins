@@ -129,7 +129,17 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `uvx` (or its long form `uv tool run`) is read through to the tool it runs:
+ * `uvx [options] command[@version] [...args]`, where the documented no-value
+ * options (`--isolated`, `--no-cache`, `--refresh`, `-q`/`--quiet`,
+ * `-v`/`--verbose` and their kin) and value options (`--from`, `-w`/`--with`,
+ * `-p`/`--python`, `--index` and their kin, a value attached, after `=`, or as
+ * the next word) precede the command, a `@version` suffix names the same
+ * command, and everything from the command on is its own, flags included.
+ * Anything uvx answers without running a named command -- `-h`/`--help`, an
+ * unknown option, a value option with no value, and no command at all -- is
+ * left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +147,109 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutUvx(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `uvx`/`uv tool run` runs, or null when
+ * `command` does not start with a form of it that runs one (see `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutUvx(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?(?:uvx|uv\s+tool\s+run)\s+/
+    : /^(?:\S+\/)?(?:uvx|uv\s+tool\s+run)\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  // The next word of `rest` and what follows it, or null at the end. A word may be
+  // quoted whole or in part, as a value with a space in it is.
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+
+  const noValue = ['--compile-bytecode', '--compile', '--isolated', '--lfs',
+    '--managed-python', '--no-binary', '--no-build', '--no-build-isolation',
+    '--no-cache', '--no-cache-dir', '--no-config', '--no-env-file', '--no-index',
+    '--no-managed-python', '--no-progress', '--no-python-downloads',
+    '--no-require-build-hashes', '--no-sources', '--offline', '--quiet',
+    '--refresh', '--reinstall', '--force-reinstall', '--require-build-hashes',
+    '--system-certs', '--upgrade', '--verbose'];
+  const value = ['--allow-insecure-host', '--trusted-host', '--build-constraints',
+    '--build-constraint', '--cache-dir', '--color', '--config-file',
+    '--config-setting', '--config-settings', '--config-settings-package',
+    '--constraints', '--constraint', '--default-index', '--directory',
+    '--env-file', '--exclude-newer', '--exclude-newer-package',
+    '--extra-index-url', '--find-links', '--fork-strategy', '--from', '--index',
+    '--index-strategy', '--index-url', '--keyring-provider', '--link-mode',
+    '--no-binary-package', '--no-build-isolation-package', '--no-build-package',
+    '--no-sources-package', '--overrides', '--override', '--prerelease',
+    '--prerelease-package', '--project', '--python', '--python-platform',
+    '--refresh-package', '--reinstall-package', '--resolution', '--torch-backend',
+    '--upgrade-group', '--upgrade-package', '--with', '--with-editable',
+    '--with-requirements'];
+  for (;;) {
+    const word = take();
+    if (word === null) return null;
+    const option = unquote(word);
+    if (noValue.includes(option) || /^-[nqUv]+$/.test(option)) continue;
+    const attached = option.match(/^(?:--[a-z][a-z0-9-]*=|-[bCcfipPw])(.+)$/);
+    const name = attached === null ? option
+      : option.startsWith('--') ? option.slice(0, option.indexOf('='))
+      : option.slice(0, 2);
+    if (value.includes(name)
+      || ['-b', '-C', '-c', '-f', '-i', '-p', '-P', '-w'].includes(name)) {
+      let given = attached === null ? take() : attached[1];
+      if (given === null) return null;
+      given = unquote(given);
+      if (given === '' || given.startsWith('-')) return null;
+      continue;
+    }
+    // `command@version` names the command at that version; a bare `@` names none.
+    const program = unquote(word);
+    const at = program.lastIndexOf('@');
+    if (at > program.lastIndexOf('/')) {
+      if (at === program.length - 1) return null;
+      return named(program.slice(0, at), rest, unquote);
+    }
+    return named(word, rest, unquote);
+  }
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program, an option, an
+ * assignment or a trailing slash names none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name.startsWith('-') || /\s/.test(program)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**

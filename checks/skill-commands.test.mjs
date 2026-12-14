@@ -285,6 +285,26 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under uvx is read, with its flags', () => {
+  const text = [
+    'Run `uvx toon status --relay r`, or `uvx --from toon-pkg toon-client send --amount 5`.',
+    'Or `UV_CACHE_DIR=/tmp/c uv tool run --python 3.12 --isolated toon@latest version --short`,',
+    'or `uvx -w extra uvx --no-cache toon-client up --bogus`.',
+    'Not `uvx --help`, `uvx --from`, `uvx -- toon status`, or `uv tool install toon`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
