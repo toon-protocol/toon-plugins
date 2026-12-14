@@ -129,7 +129,15 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `valgrind` is read through to the program it runs: its options come before the program
+ * (`valgrind --leak-check=full toon status`, `valgrind -q -v toon up`), a value option
+ * carries its value after `=` (`--tool=cachegrind`, `--trace-children=yes`), and the only
+ * value-less options are `-q`/`--quiet` and `-v`/`--verbose`, each in its own word. Anything
+ * `valgrind` itself answers or refuses without running a program -- `-h`/`--help`,
+ * `--help-debug`, `--help-dyn-options`, `--version`, a value option without its `=value`
+ * (`--tool cachegrind` names no program it runs), a clustered `-qv`, a lone `-` or `--`,
+ * and no program at all -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +145,63 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      // A nested `valgrind` runs the inner one as its program, so read through each
+      // in turn; variable assignments are the shell's only before the first.
+      for (let first = true; ; first = false) {
+        const inner = withoutValgrind(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The program a leading `valgrind` runs, or null when `command` does not start with a
+ * form of it that runs one (see `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutValgrind(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*valgrind\s+/
+    : /^valgrind\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+  let rest = command.slice(head[0].length);
+  // The next word of `rest` and what follows it, or null at the end. A word may be
+  // quoted whole or in part, as an option value is: `--log-file="a b"`.
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  for (;;) {
+    const word = take();
+    if (word === null) return null; // no program: `valgrind` prints its usage instead
+    if (word.startsWith('-')) {
+      // The value-less options, each in its own word (`-v -v`, never `-vv`), and a
+      // value option with its value after `=`; `-h`, `--help`, `--version`, a value
+      // option missing its `=value`, a lone `-` and `--` run no program.
+      if (/^-(?:q|v)$/.test(word) || /^--(?:quiet|verbose)$/.test(word)) continue;
+      if (/^--[a-z][a-z0-9-]*=(?:"[^"]*"|'[^']*'|\S+)$/.test(word)) continue;
+      if (word === '--fullpath-after=') continue; // documented with nothing after `=`
+      return null;
+    }
+    // The program is executed as named, so a path to it names the same command.
+    const program = unquote(word);
+    const name = program.slice(program.lastIndexOf('/') + 1);
+    if (name === '' || /\s/.test(program)) return null;
+    return rest === '' ? name : `${name} ${rest}`;
+  }
 }
 
 /**

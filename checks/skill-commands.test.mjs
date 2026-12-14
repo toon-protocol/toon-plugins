@@ -291,6 +291,21 @@ test('prose is not split at a shell operator, only spans and code-block lines ar
   assert.deepEqual(namedCommands(text, 'toon'), []);
 });
 
+test('a command run under valgrind is read, with its flags', () => {
+  const text = [
+    'Run `valgrind toon status --relay r`, `valgrind --leak-check=full toon up --bogus` or',
+    '`valgrind -q -v --tool=cachegrind toon version --short`, not `valgrind --help toon status`,',
+    '`valgrind --tool cachegrind toon status` or `valgrind -qv toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['up'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['version'], flag: '--short' },
+  ]);
+});
+
 test('a double-backtick span is one span, and a flag before a full stop or comma is still a flag', () => {
   const text = 'Use ``toon send `r` --max-fee 3`` here, then `toon-client send g.r --json`, or `toon-client send g.r --json.`';
 
