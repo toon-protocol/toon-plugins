@@ -129,7 +129,14 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `entr` is read through to the utility it runs when a watched file changes: its options
+ * are the short clusters before the utility (`entr -c toon status`, `entr -rz toon up`),
+ * `--` ends them (`entr -- toon status`), and with `-s` the one argument after them is the
+ * shell line it evaluates (`entr -s 'toon send --amount 5'`). Anything `entr` itself
+ * refuses or answers without running the utility -- `-h`, an unknown or long option
+ * (`-q`, `--clear`), `-r` together with `-x`, a second argument beside a `-s` shell line,
+ * and no utility at all -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +144,81 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      // A nested `entr` runs the inner one as its utility, so read through each in
+      // turn; variable assignments are the shell's only before the first.
+      for (let first = true; ; first = false) {
+        const inner = withoutEntr(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The utility a leading `entr` runs, or null when `command` does not start with a form
+ * of it that runs one (see `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutEntr(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*entr\s+/
+    : /^entr\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+  let rest = command.slice(head[0].length);
+  // The next word of `rest` and what follows it, or null at the end. A word may be
+  // quoted whole, as a `-s` shell line is: `entr -s 'toon status --relay r'`.
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"]+)+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  let shell = false;
+  let restart = false;
+  let status = false;
+  let separated = false; // `--` seen: the next word is the utility, dash or not
+  for (;;) {
+    const word = take();
+    if (word === null) return null; // no utility: `entr` prints its usage instead
+    if (!separated && word === '--') {
+      separated = true;
+      continue;
+    }
+    if (!separated && word.startsWith('-')) {
+      // The only options are the short letters of `entr [-acdnprsxz]`, clustered
+      // (`-rz`, `-cc`); `-h`, a long option and a lone `-` name no utility it runs.
+      if (!/^-[acdnprsxz]+$/.test(word)) return null;
+      shell ||= word.includes('s');
+      restart ||= word.includes('r');
+      status ||= word.includes('x');
+      continue;
+    }
+    if (restart && status) return null; // `-r` and `-x` may not be combined
+    if (shell) {
+      // `-s` evaluates its one argument as a shell line and refuses a second; the
+      // line's leading assignments are that shell's, as they are before `entr`.
+      if (rest.trim() !== '') return null;
+      const line = unquote(word).replace(
+        /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)+/, '');
+      return line === '' ? null : line;
+    }
+    // The utility is executed as named, so a path to the program names the same
+    // command; `/_` is replaced with the file that changed, which names none here.
+    const program = unquote(word);
+    const name = program.slice(program.lastIndexOf('/') + 1);
+    if (name === '' || /\s/.test(program) || program === '/_') return null;
+    return rest === '' ? name : `${name} ${rest}`;
+  }
 }
 
 /**

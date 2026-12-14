@@ -285,6 +285,22 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under entr is read, with its flags', () => {
+  const text = [
+    'Watch with `ls | entr toon status --relay r`, `entr -rz toon version --short`',
+    "or `entr -s 'toon send --amount 5'`; `entr -- toon up --bogus` names one too.",
+    'But `entr -h toon status`, `entr -rx toon status` and `entr -q toon status` run none.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version'], ['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
