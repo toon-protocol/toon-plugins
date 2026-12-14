@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under pixi run is read, with its flags', () => {
+  const text = [
+    'Run `pixi run toon status --relay r`,',
+    'or `pixi run -e cuda --frozen -- toon-client send --amount 5`.',
+    'Or `X=1 /opt/bin/pixi run --manifest-path proj/pixi.toml /opt/bin/toon version --short`,',
+    'or `pixi run -- pixi run toon-client up --bogus`.',
+    'Not `pixi run --dry-run toon status`, `pixi install`,',
+    '`pixi run --bogus toon status`, `pixi run --environment`,',
+    'or `pixi run --`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
