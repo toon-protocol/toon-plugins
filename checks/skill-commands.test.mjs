@@ -285,6 +285,25 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under perf stat or perf record is read, with its flags', () => {
+  const text = [
+    'Run `perf stat -- toon status --relay r`, or `perf record -o out.data -- toon-client up --bogus`.',
+    'Or `perf stat -e cycles -r 3 -- toon version --short`,',
+    'or `perf stat record -o f -- toon status`, or `FOO=1 perf record -g -- toon-client up`.',
+    'Not `perf stat report`, `perf stat -p 123 -- toon status`, `perf stat --help`, or `perf top`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version'], ['status']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['up'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 

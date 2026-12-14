@@ -129,7 +129,17 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `perf stat` or `perf record` is read through to the command it runs:
+ * `perf stat [options] [--] <command> [<options>]`, and `perf stat record [-o file] -- <command>`
+ * for the stat recording form. Everything after the command word is that command's own,
+ * flags included, with or without the `--`. A form that runs no command of its own --
+ * `perf stat report`, attaching to a running process (`-p`/`-t`/`-b`), a `--pre`/`--post`
+ * hook (a second command this check cannot also read), `--help`/`--version`, an unknown
+ * option, a value option with no value, and no command at all -- is left as it is, as is
+ * a value on a value-less option. Options whose value is optional (`-g`/`--call-graph`
+ * and `-z`/`--compress` under `record`) take it only glued or after `=`, never as the
+ * next word, so that word stays the command.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +147,154 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      // A nested `perf stat -- perf record -- ...` runs the inner one, so read
+      // through each in turn; variable assignments are the shell's only before the first.
+      for (let first = true; ; first = false) {
+        const inner = withoutPerf(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `perf stat`/`perf record` runs, or null when
+ * `command` does not start with a form of it that runs one (see `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutPerf(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*perf\s+(stat|record)(?:\s+|$)/
+    : /^perf\s+(stat|record)(?:\s+|$)/;
+  const head = command.match(lead);
+  if (head === null) return null;
+  let rest = command.slice(head[0].length);
+  const mode = head[1];
+  // The next word of `rest` and what follows it, or null at the end. A word may be
+  // quoted whole or in part, as an option value is: `-o 'my file'`.
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  // `-p`/`-t`/`-b` attach to a process that is already running, and `--pre`/`--post`
+  // name a second command; neither form is read, so they are in no set below.
+  const statFlags = new Set(['i', 'no-inherit', 'a', 'all-cpus', 'g', 'group',
+    'c', 'scale', 'no-scale', 'd', 'detailed', 'B', 'big-num', 'A', 'no-aggr',
+    'n', 'null', 'v', 'verbose', 'S', 'sync', 'T', 'transaction', 'table',
+    'append', 'metric-only', 'bpf-counters', 'per-core', 'per-socket',
+    'per-die', 'per-cache', 'per-node', 'no-cgroup']);
+  const statValues = new Set(['e', 'event', 'filter', 'r', 'repeat', 'C', 'cpu',
+    'x', 'field-separator', 'G', 'cgroup', 'o', 'output', 'log-fd', 'I',
+    'interval-print', 'D', 'delay', 'control', 'timeout', 'metric', 'metrics',
+    'clockid', 'affinity', 'smi-cost']);
+  const recordFlags = new Set(['a', 'all-cpus', 'i', 'no-inherit', 'inherit',
+    'N', 'no-buildid-cache', 'B', 'no-buildid', 'R', 'raw-samples', 's', 'stat',
+    'd', 'data', 'phys-data', 'T', 'timestamp', 'q', 'quiet',
+    'v', 'verbose', 'group', 'no-group', 'per-thread', 'running-time',
+    'switch-events', 'overwrite', 'buildid-all', 'buildid-mmap',
+    'tail-synthesize', 'weight', 'transaction', 'sample-cpu',
+    'sample-identifier', 'kcore', 'namespaces', 'all-user', 'all-kernel',
+    'no-samples', 'call-graph', 'g', 'compress', 'z', 'aio', 'mmap-flush']);
+  const recordValues = new Set(['e', 'event', 'filter', 'C', 'cpu', 'c', 'count',
+    'o', 'output', 'F', 'freq', 'm', 'mmap-pages', 'u', 'uid', 'k', 'clockid',
+    'j', 'branch-filter', 'intr-regs', 'user-regs', 'control', 'switch-output',
+    'switch-output-event', 'switch-max-files', 'switch-output-size',
+    'max-stack', 'proc-map-timeout', 'D', 'delay', 'startup-delay',
+    'buffer-size']);
+  // Optional-value options under `record`: a value only glued or after `=`.
+  const optional = new Set(['call-graph', 'g', 'compress', 'z', 'aio']);
+  let flags = mode === 'stat' ? statFlags : recordFlags;
+  let values = mode === 'stat' ? statValues : recordValues;
+  let recording = false; // `perf stat record`: only `-o` may follow
+  // Options, then the command: the first word that is not an option, which a
+  // `--` may introduce. Everything after it is the command's own.
+  for (;;) {
+    const saved = rest;
+    const word = take();
+    if (word === null) return null;
+    if (word === '--') break;
+    if (!word.startsWith('-') || word === '-') {
+      // `perf stat record`/`report` are subcommands, not a command named so;
+      // after `--` (handled above) such a word is the command.
+      if (mode === 'stat' && !recording && unquote(word) === 'record') {
+        recording = true;
+        flags = new Set();
+        values = new Set(['o', 'output']);
+        continue;
+      }
+      if (mode === 'stat' && !recording && unquote(word) === 'report') return null;
+      rest = saved;
+      break;
+    }
+    if (word.startsWith('--')) {
+      const eq = word.indexOf('=');
+      const name = eq === -1 ? word.slice(2) : word.slice(2, eq);
+      const value = eq === -1 ? null : word.slice(eq + 1);
+      if (optional.has(name) && mode === 'record' && !recording) {
+        if (value !== null && unquote(value) === '') return null;
+      } else if (flags.has(name)) {
+        if (value !== null) return null;
+      } else if (values.has(name)) {
+        const given = value === null ? take() : value;
+        if (given === null || unquote(given) === '') return null;
+      } else {
+        return null; // an unknown option, `--help`/`--version` among them
+      }
+      continue;
+    }
+    // Short options bundle (`-ad`); a value option takes the rest of the word,
+    // after an optional `=`, or the next word whatever it starts with.
+    let consumed = false;
+    for (let i = 1; i < word.length; i += 1) {
+      const name = word[i];
+      if (optional.has(name) && mode === 'record' && !recording) {
+        // An optional value rides glued on this word (`-gdwarf`, `-z=3`); the
+        // rest of the word is that value, not more bundled options.
+        if (word.slice(i + 1).replace(/^=/, '') === '' && word.length > i + 1) return null;
+        consumed = true;
+        break;
+      }
+      if (flags.has(name)) continue;
+      if (!values.has(name)) return null;
+      const glued = word.slice(i + 1).replace(/^=/, '');
+      const given = glued === '' ? take() : glued;
+      if (given === null || unquote(given) === '') return null;
+      consumed = true;
+      break;
+    }
+    if (!consumed && word.length === 1) return null;
+  }
+  const program = take();
+  if (program === null) return null;
+  return named(program, rest, unquote);
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program or a trailing slash names
+ * none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name === '-' || /\s/.test(program) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**
