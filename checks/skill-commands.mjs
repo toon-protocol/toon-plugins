@@ -129,7 +129,16 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `pipx run` is read through to the app it runs: `pipx run [options] app
+ * [...args]`, where `--quiet`, `--verbose`, `--no-cache`, `--path`,
+ * `--pypackages`, `--system-site-packages` and `--editable` take no value,
+ * `--spec`, `--python`, `-i`/`--index-url` and `--pip-args` take a value
+ * (attached, after `=`, or as the next word, quoted when it holds a space),
+ * and everything from the app on is its own, flags included; a path to the app
+ * names the same command. Anything pipx answers without running a named app --
+ * `-h`/`--help`, another subcommand, an unknown option, a value option with
+ * no value, and no app at all -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +146,87 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      // A nested `pipx run ... pipx run ...` names the inner one as its command, so
+      // read through each in turn; variable assignments are the shell's only
+      // before the first.
+      for (let first = true; ; first = false) {
+        const inner = withoutPipxRun(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The app and arguments a leading `pipx run` runs, or null when `command`
+ * does not start with a form of it that runs one (see `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutPipxRun(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?pipx\s+run\s+/
+    : /^(?:\S+\/)?pipx\s+run\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  // The next word of `rest` and what follows it, or null at the end. A word may be
+  // quoted whole or in part, as a value with a space in it is.
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+
+  for (;;) {
+    const word = take();
+    if (word === null) return null;
+    const option = unquote(word);
+    if (['--quiet', '--verbose', '--no-cache', '--path', '--pypackages',
+      '--system-site-packages', '--editable'].includes(option)) continue;
+    const attached = option.match(/^(?:--(?:spec|python|index-url|pip-args)=|-i)(.+)$/);
+    if (['--spec', '--python', '-i', '--index-url', '--pip-args'].includes(option)
+      || attached !== null) {
+      let value = attached === null ? take() : attached[1];
+      if (value === null) return null;
+      value = unquote(value);
+      // `--pip-args` is itself a string of pip options, so it may start with
+      // a dash; the other values name a spec, interpreter or index.
+      if (value === '' || (value.startsWith('-') && !option.startsWith('--pip-args'))) {
+        return null;
+      }
+      continue;
+    }
+    return named(word, rest, unquote);
+  }
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program, an option, an
+ * assignment or a trailing slash names none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name.startsWith('-') || /\s/.test(program)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**
