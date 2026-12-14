@@ -137,7 +137,142 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''))
+    .flatMap(withoutConcurrently);
+}
+
+/**
+ * The commands a leading `concurrently` (or its `conc` alias) runs, or `[command]`
+ * unchanged when it does not name any this check can read. concurrently's usage is
+ * `concurrently [options] <command ...>`: each positional argument is a command of its
+ * own, run through a shell, so the quoted `'toon status --relay r'` and
+ * `'toon-client up --bogus'` in one invocation are two commands, while the unquoted
+ * words of `concurrently toon status` are two commands too (`toon`, which a bare
+ * binary names nothing, and `status`). A `--teardown` value is a command concurrently
+ * runs before exiting, so it is read as one too, but only alongside a positional
+ * command: with none, concurrently shows its help and runs nothing. Arguments after
+ * `--` are further commands, unless `--passthrough-arguments`/`-P` makes them values
+ * substituted into the commands' placeholders instead. Known flag and value options
+ * are read wherever yargs would find them before `--`, short options bundle, and a
+ * value option takes its value after `=`, glued to its short form, or as the next
+ * word; a path to either program names the same command, and assignments before
+ * `concurrently` or inside a command it runs are the shell's. Anything concurrently
+ * answers without running a command (`--help`/`-h`, `--version`/`-v`/`-V`), an option
+ * this check does not know, a missing or empty option value, and a value on a
+ * value-less option are left alone.
+ *
+ * @param {string} command
+ * @returns {string[]}
+ */
+function withoutConcurrently(command) {
+  const words = shellWords(command.replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)+/, ''));
+  if (words === null || words.length === 0) return [command];
+  const program = words[0].split('/').at(-1);
+  if (program !== 'concurrently' && program !== 'conc') return [command];
+  if (words.slice(1).some((word) => /[<>`$]/.test(word))) return [command];
+  const valueOptions = new Set([
+    'max-processes', 'names', 'success', 'hide', 'show', 'shell', 'teardown',
+    'kill-signal', 'ks', 'kill-timeout', 'prefix', 'prefix-colors', 'prefix-length',
+    'timestamp-format', 'restart-tries', 'restart-after', 'default-input-target',
+  ]);
+  const flagOptions = new Set([
+    'raw', 'no-color', 'group', 'timings', 'passthrough-arguments', 'kill-others',
+    'kill-others-on-fail', 'pad-prefix', 'handle-input',
+  ]);
+  const valueShorts = new Set(['m', 'n', 's', 'p', 'c', 'l', 't']);
+  const flagShorts = new Set(['r', 'g', 'P', 'k', 'i']);
+  const commands = [];
+  const teardowns = [];
+  let passthrough = false;
+  let afterDashDash = false;
+  for (let i = 1; i < words.length; i += 1) {
+    const word = words[i];
+    if (afterDashDash) {
+      if (!passthrough) commands.push(word);
+      continue;
+    }
+    if (word === '--') {
+      afterDashDash = true;
+      continue;
+    }
+    if (!word.startsWith('-') || word === '-') {
+      commands.push(word);
+      continue;
+    }
+    if (word.startsWith('--')) {
+      const eq = word.indexOf('=');
+      const name = eq === -1 ? word.slice(2) : word.slice(2, eq);
+      const inline = eq === -1 ? null : word.slice(eq + 1);
+      if (flagOptions.has(name)) {
+        if (inline !== null && inline !== 'true' && inline !== 'false') return [command];
+        if (name === 'passthrough-arguments' && inline !== 'false') passthrough = true;
+        continue;
+      }
+      if (!valueOptions.has(name)) return [command];
+      const value = inline ?? words[++i];
+      if (value === undefined || value === '') return [command];
+      if (name === 'teardown') teardowns.push(value);
+      continue;
+    }
+    // Short options bundle; a value option takes the rest of the word, or the next word.
+    let rest = word.slice(1);
+    while (rest !== '') {
+      const letter = rest[0];
+      if (flagShorts.has(letter)) {
+        if (letter === 'P') passthrough = true;
+        rest = rest.slice(1);
+        continue;
+      }
+      if (!valueShorts.has(letter)) return [command];
+      const value = rest.length > 1 ? rest.slice(1).replace(/^=/, '') : words[++i];
+      if (value === undefined || value === '') return [command];
+      rest = '';
+    }
+  }
+  if (commands.length === 0) return [command];
+  return [...commands, ...teardowns].flatMap((run) => {
+    const inner = run.replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)+/, '');
+    const [first, ...rest] = inner.split(/\s+/).filter(Boolean);
+    if (first === undefined) return [];
+    return withoutConcurrently([first.split('/').at(-1), ...rest].join(' '));
+  });
+}
+
+/**
+ * The words of a shell command, with single and double quotes removed, or null when a quote
+ * is left open.
+ *
+ * @param {string} command
+ * @returns {string[] | null}
+ */
+function shellWords(command) {
+  const words = [];
+  let word = null;
+  let quote = null;
+  for (let i = 0; i < command.length; i += 1) {
+    const char = command[i];
+    if (quote === "'") {
+      if (char === "'") quote = null;
+      else word += char;
+    } else if (quote === '"') {
+      if (char === '"') quote = null;
+      else if (char === '\\' && i + 1 < command.length) word += command[++i];
+      else word += char;
+    } else if (char === "'" || char === '"') {
+      quote = char;
+      word ??= '';
+    } else if (/\s/.test(char)) {
+      if (word !== null) words.push(word);
+      word = null;
+    } else if (char === '\\' && i + 1 < command.length) {
+      word = (word ?? '') + command[++i];
+    } else {
+      word = (word ?? '') + char;
+    }
+  }
+  if (quote !== null) return null;
+  if (word !== null) words.push(word);
+  return words;
 }
 
 /**

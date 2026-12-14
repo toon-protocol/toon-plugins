@@ -285,6 +285,24 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('commands run under concurrently are read, each with its flags', () => {
+  const text = [
+    "Run `concurrently 'toon status --relay r' 'toon-client up --bogus'`,",
+    'or `concurrently --kill-others --names a,b "toon send --relay r"`.',
+    "Or `conc --teardown 'toon version --short' 'echo hi'`.",
+    'Not `concurrently toon status`, `concurrently --help`, or `concurrently --bogus x`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['send'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['send'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [{ command: ['up'], flag: '--bogus' }]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
