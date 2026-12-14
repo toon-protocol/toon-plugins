@@ -129,7 +129,21 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `setarch` (or its `linux32`/`linux64` names) is read through to the command it runs under
+ * another reported architecture or personality: `setarch x86_64 toon status`,
+ * `linux64 toon up` and `setarch -R toon send` all run that command, so its name and flags
+ * are the skill's. For `setarch` the architecture is only the first word, and only a name
+ * it lists (`uname26`, `linux32`, `linux64`, `i386`, `i486`, `i586`, `i686`, `athlon`,
+ * `x86_64`): `setarch toon status` refuses `toon` as an architecture, and after an option
+ * the first plain word is the program (`setarch -R x86_64 toon status` runs `x86_64`), so
+ * an option form runs a command only when a personality option (`-R`, `--addr-no-randomize`,
+ * `--uname-2.6`, and the rest, long forms and their unambiguous abbreviations included) is
+ * among them -- `-v`/`--verbose` and the ignored `--4gb` alone name neither an architecture
+ * nor a personality, and `setarch -v toon status` runs nothing. Anything `setarch` itself
+ * refuses or answers without running a command -- an unknown or ambiguous option
+ * (`--bogus`, `--addr`), `--help`/`--version`, `--list`/`--show` (which the `linux32`/
+ * `linux64` names refuse outright), a value on an option that takes none -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +151,103 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      // A nested `setarch`/`linux32`/`linux64` runs the inner one, so read through each
+      // in turn; variable assignments are the shell's only before the first.
+      for (let first = true; ; first = false) {
+        const inner = withoutSetarch(rest, first);
+        if (inner === null) return rest;
+        rest = inner;
+      }
+    });
+}
+
+/**
+ * The command a leading `setarch`/`linux32`/`linux64` runs, or null when `command` does
+ * not start with a form of one that runs a command (see `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutSetarch(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(setarch|linux32|linux64)\s+/
+    : /^(setarch|linux32|linux64)\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+  let rest = command.slice(head[0].length);
+  // `linux32`/`linux64` name the architecture themselves; `setarch` takes it as its
+  // first word, before any option.
+  let arch = head[1] !== 'setarch';
+  let personality = false;
+  // The next word of `rest` and what follows it, or null at the end.
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|\S+)(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  if (!arch) {
+    const before = rest;
+    const word = take();
+    if (word === null) return null;
+    if (/^(?:uname26|linux32|linux64|i386|i486|i586|i686|athlon|x86_64)$/.test(word)) {
+      arch = true;
+    } else {
+      rest = before; // an option, or a word `setarch` refuses as an architecture
+    }
+  }
+  const long = {
+    '32bit': 'personality',
+    'fdpic-funcptrs': 'personality',
+    'short-inode': 'personality',
+    'addr-compat-layout': 'personality',
+    'addr-no-randomize': 'personality',
+    'whole-seconds': 'personality',
+    'sticky-timeouts': 'personality',
+    'read-implies-exec': 'personality',
+    'mmap-page-zero': 'personality',
+    '3gb': 'personality',
+    'uname-2.6': 'personality',
+    '4gb': 'ignored',
+    verbose: 'verbose',
+    list: 'exit',
+    show: 'exit',
+    help: 'exit',
+    version: 'exit',
+  };
+  for (;;) {
+    const before = rest;
+    const word = take();
+    if (word === null) return null; // no program: it sets the personality and exits
+    if (word === '--') return (arch || personality) && rest !== '' ? rest : null;
+    if (word.startsWith('--')) {
+      const [name, ...value] = word.slice(2).split('=');
+      const matches = Object.hasOwn(long, name)
+        ? [name]
+        : Object.keys(long).filter((option) => option.startsWith(name));
+      if (name === '' || matches.length !== 1) return null;
+      const kind = long[matches[0]];
+      // Only `--show` takes a value, and it prints and exits (or, under the
+      // `linux32`/`linux64` names, is refused); so does every other `exit` option.
+      if (kind === 'exit' || value.length > 0) return null;
+      if (kind === 'personality') personality = true;
+      continue;
+    }
+    if (word.startsWith('-') && word !== '-') {
+      for (const option of word.slice(1)) {
+        if ('BFILRSTXZ3'.includes(option)) personality = true;
+        else if (option !== 'v') return null; // `-h`/`-V` print and exit; the rest refuse
+      }
+      continue;
+    }
+    // The first plain word is the program, when an architecture or a personality
+    // option says under what it runs.
+    return arch || personality ? before : null;
+  }
 }
 
 /**
