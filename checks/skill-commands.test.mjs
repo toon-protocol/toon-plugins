@@ -285,6 +285,26 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under npx is read, with its flags', () => {
+  const text = [
+    'Run `npx toon status --relay r`, or `npx --yes toon-client send --amount 5`.',
+    'Or `npx -p @toon-protocol/client toon-client up --bogus`,',
+    "or `npx -c 'toon version --short'`, or `FOO=1 npx --no-install toon@latest version`.",
+    'Not `npx --version`, `npx @toon-protocol/client up`, or `npx --bogus toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
