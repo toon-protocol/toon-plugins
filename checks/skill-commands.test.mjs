@@ -81,6 +81,10 @@ test('reads the lowest version of a range from a skill\'s frontmatter', () => {
   assert.throws(() => lowestVersion(skill('toon_cli', '>=0.3'), 'toon-client'), /no `toon-client` key/);
 });
 
+test('a SKILL.md saved with a UTF-8 byte order mark still reads its frontmatter range', () => {
+  assert.equal(lowestVersion(`\uFEFF${skill('toon_cli', '>=0.3, <0.4')}`, 'toon_cli'), '0.3.0');
+});
+
 test('a toon-cli skill naming a command the lowest toon_cli lacks fails', async () => {
   const root = repo({
     'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md': sendingWithToonCli(
