@@ -129,7 +129,17 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `mise exec` (alias `mise x`) is read through to the command it runs:
+ * `mise exec [flags] [tool@version]... -- command [...args]`, or the same with
+ * `-c`/`--command` giving the command as a shell string, where `--raw`,
+ * `--deny-net` and their kin take no value, `-j`/`--jobs`, `-C`/`--cd`,
+ * `--allow-read`, `--secrets` and their kin take a value (attached, after `=`,
+ * or as the next word), words before the `--` name tools to load, and
+ * everything from the command on is its own, flags included; a path to the
+ * command names the same command. Anything mise answers without running a
+ * named command -- `-h`/`--help`, another subcommand, an unknown option, a
+ * value option with no value, and no command at all -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +147,102 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutMiseExec(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `mise exec`/`mise x` runs, or null when
+ * `command` does not start with a form of it that runs one (see `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutMiseExec(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?mise\s+(?:exec|x)\s+/
+    : /^(?:\S+\/)?mise\s+(?:exec|x)\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  // The next word of `rest` and what follows it, or null at the end. A word may be
+  // quoted whole or in part, as a value with a space in it is.
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+
+  const noValue = ['--deny-all', '--deny-env', '--deny-net', '--deny-read',
+    '--deny-write', '--deny-unix', '--fresh-env', '--no-deps', '--raw',
+    '--secrets-all', '--quiet', '--verbose', '--yes'];
+  const value = ['--jobs', '--cd', '--allow-env', '--allow-net',
+    '--allow-connect-port', '--allow-read', '--allow-write', '--allow-unix',
+    '--secrets'];
+  let shell = null;
+  for (;;) {
+    const word = take();
+    if (word === null) return shell;
+    const option = unquote(word);
+    if (option === '--') {
+      if (shell !== null) return null;
+      const program = take();
+      if (program === null) return null;
+      return named(program, rest, unquote);
+    }
+    if (noValue.includes(option) || /^-[qvy]+$/.test(option)) continue;
+    const attached = option.match(/^(?:--[a-z][a-z0-9-]*=|-[cjC])(.+)$/);
+    const name = attached === null ? option
+      : option.startsWith('--') ? option.slice(0, option.indexOf('='))
+      : option.slice(0, 2);
+    if (name === '-c' || name === '--command' || value.includes(name)
+      || ['-j', '-C'].includes(name)) {
+      let given = attached === null ? take() : attached[1];
+      if (given === null) return null;
+      given = unquote(given);
+      if (given === '') return null;
+      if (name === '-c' || name === '--command') {
+        if (shell !== null) return null;
+        shell = given;
+      } else if (given.startsWith('-')) return null;
+      continue;
+    }
+    if (option.startsWith('-')) return null;
+    // A word before the `--` names a tool to load (`node@24`), not the command;
+    // an assignment or a quoted multi-word tool names none mise would load.
+    if (/\s/.test(option) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(option)) return null;
+  }
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program, an option, an
+ * assignment or a trailing slash names none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name.startsWith('-') || /\s/.test(program)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**
