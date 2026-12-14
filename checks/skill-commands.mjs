@@ -129,7 +129,17 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `poetry run` is read through to the command it runs in the project's virtualenv:
+ * `poetry [global options] run [global options] command [...args]`, where the global options
+ * `-v`/`-vv`/`-vvv`/`--verbose`, `-q`/`--quiet`, `--ansi`, `--no-ansi`,
+ * `-n`/`--no-interaction`, `--no-plugins` and `--no-cache` take no value,
+ * `-C`/`--directory` and `-P`/`--project` take a path (attached, after `=`, or
+ * as the next word), `run` itself has no option of its own, and everything from
+ * the command on is its own, flags included; a path to the command names the
+ * same command. Anything Poetry answers without running a named command --
+ * `-h`/`--help`, `-V`/`--version`, another subcommand, an unknown option, a
+ * value option with no value, and no command at all -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +147,87 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      // A nested `poetry run ... poetry run ...` names the inner one as its command, so
+      // read through each in turn; variable assignments are the shell's only
+      // before the first.
+      for (let first = true; ; first = false) {
+        const inner = withoutPoetryRun(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `poetry run` runs, or null when `command`
+ * does not start with a form of it that runs one (see `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutPoetryRun(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?poetry\s+/
+    : /^(?:\S+\/)?poetry\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  // The next word of `rest` and what follows it, or null at the end. A word may be
+  // quoted whole or in part, as a value with a space in it is.
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+
+  let seenRun = false;
+  for (;;) {
+    const word = take();
+    if (word === null) return null;
+    const option = unquote(word);
+    if (!seenRun && option === 'run') { seenRun = true; continue; }
+    if (['-v', '-vv', '-vvv', '--verbose', '-q', '--quiet', '--ansi', '--no-ansi',
+      '-n', '--no-interaction', '--no-plugins', '--no-cache'].includes(option)) continue;
+    const attached = option.match(/^(?:--(?:directory|project)=|-[CP])(.+)$/);
+    if (['-C', '--directory', '-P', '--project'].includes(option) || attached !== null) {
+      let value = attached === null ? take() : attached[1];
+      if (value === null) return null;
+      value = unquote(value);
+      if (value === '' || value.startsWith('-')) return null;
+      continue;
+    }
+    // Before `run`, any other word is another Poetry subcommand; after it, the
+    // first such word is the command Poetry runs.
+    if (!seenRun) return null;
+    return named(word, rest, unquote);
+  }
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program, an option, an
+ * assignment or a trailing slash names none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name.startsWith('-') || /\s/.test(program)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**

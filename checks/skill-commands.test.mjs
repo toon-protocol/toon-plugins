@@ -285,6 +285,26 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under poetry run is read, with its flags', () => {
+  const text = [
+    'Run `poetry run toon status --relay r`, or `poetry -C app run toon-client send --amount 5`.',
+    'Or `POETRY_VIRTUALENVS_IN_PROJECT=true poetry --no-cache run ./toon version --short`,',
+    'or `poetry run poetry -q run toon-client up --bogus`.',
+    'Not `poetry --version`, `poetry install`, `poetry -C`, or `poetry run -- toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
