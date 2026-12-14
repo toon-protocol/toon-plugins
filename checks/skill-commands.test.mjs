@@ -285,6 +285,26 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under torsocks is read, with its flags', () => {
+  const text = [
+    'Run `torsocks toon status --relay r`, or `torsocks -i toon-client send --amount 5`.',
+    'Or `FOO=1 torsocks --address 127.0.0.1 -P 9050 ./toon version --short`,',
+    'or `torsocks torsocks -u alice -p secret toon-client up --bogus`.',
+    'Not `torsocks --shell`, `torsocks on`, `torsocks -u`, or `torsocks -- toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
