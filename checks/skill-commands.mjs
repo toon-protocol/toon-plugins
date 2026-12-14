@@ -129,7 +129,32 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `apptainer exec` is read through to the command it runs: `apptainer exec [options] container command [args]`, where
+ * `-e`/`--cleanenv`, `-c`/`--contain`, `-C`/`--containall`,
+ * `-f`/`--fakeroot`, `-i`/`--ipc`, `-n`/`--net`, `-p`/`--pid`,
+ * `-u`/`--userns`, `-w`/`--writable`, `--allow-setuid`, `--compat`,
+ * `--compat32`, `--disable-cache`, `--docker-login`, `--intel-hpu`,
+ * `--keep-privs`, `--no-eval`, `--no-home`, `--no-https`, `--no-init`,
+ * `--no-pid`, `--no-privs`, `--no-umask`, `--nv`, `--nvccli`,
+ * `--oom-kill-disable`, `--passphrase`, `--rocm`, `--sharens`,
+ * `--unsquash`, `--uts` and `--writable-tmpfs` take no value (an
+ * attached `=true`/`=false` is still no value), and `-B`/`--bind`,
+ * `-H`/`--home`, `-o`/`--overlay`, `-S`/`--scratch`, `-W`/`--workdir`,
+ * `--add-caps`, `--apply-cgroups`, `--authfile`, `--basepath`,
+ * `--blkio-weight`, `--blkio-weight-device`, `--cdi-dirs`,
+ * `--cpu-shares`, `--cpus`, `--cpuset-cpus`, `--cpuset-mems`, `--cwd`,
+ * `--pwd`, `--device`, `--dns`, `--docker-host`, `--drop-caps`,
+ * `--env`, `--env-file`, `--fusemount`, `--hostname`, `--memory`,
+ * `--memory-reservation`, `--memory-swap`, `--mount`, `--netns-path`,
+ * `--network`, `--network-args`, `--no-env`, `--no-mount`, `--pem-path`,
+ * `--pids-limit` and `--security` take a value (attached, after `=`, or as the next word), and
+ * everything from the command on is its own, flags included; a path to
+ * the command names the same command. Anything it answers without running
+ * a named command -- another subcommand, `-h`/`--help`, an
+ * unknown option, a value option with a missing, empty or option-like
+ * value, and a container with no command after it. The first bare word
+ * is the container, not the command -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +162,115 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutApptainerExec(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `apptainer exec` runs, or null when
+ * `command` does not start with a form of it that runs one (see
+ * `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutApptainerExec(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?apptainer\s+exec\s+/
+    : /^(?:\S+\/)?apptainer\s+exec\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  const valueOk = (value) => {
+    if (value === null) return false;
+    const v = unquote(value);
+    return v !== '' && !v.startsWith('-');
+  };
+
+  const noValue = ['--cleanenv', '--contain', '--containall', '--fakeroot', '--ipc', '--net', '--pid', '--userns', '--writable', '--allow-setuid', '--compat', '--compat32', '--disable-cache', '--docker-login', '--intel-hpu', '--keep-privs', '--no-eval', '--no-home', '--no-https', '--no-init', '--no-pid', '--no-privs', '--no-umask', '--nv', '--nvccli', '--oom-kill-disable', '--passphrase', '--rocm', '--sharens', '--unsquash', '--uts', '--writable-tmpfs'];
+  const takesValue = ['--bind', '--home', '--overlay', '--scratch', '--workdir', '--add-caps', '--apply-cgroups', '--authfile', '--basepath', '--blkio-weight', '--blkio-weight-device', '--cdi-dirs', '--cpu-shares', '--cpus', '--cpuset-cpus', '--cpuset-mems', '--cwd', '--pwd', '--device', '--dns', '--docker-host', '--drop-caps', '--env', '--env-file', '--fusemount', '--hostname', '--memory', '--memory-reservation', '--memory-swap', '--mount', '--netns-path', '--network', '--network-args', '--no-env', '--no-mount', '--pem-path', '--pids-limit', '--security'];
+  for (;;) {
+    const word = take();
+    if (word === null) return null;
+    const option = unquote(word);
+    if (option === '--') return null;
+    if (!option.startsWith('-')) {
+      // The first bare word is the container image; the command is the
+      // word after it, and everything from there on is its own.
+      const image = unquote(word);
+      if (image === '' || /\s/.test(image)
+        || /^[A-Za-z_][A-Za-z0-9_]*=/.test(image)) return null;
+      const program = take();
+      if (program === null) return null;
+      return named(program, rest, unquote);
+    }
+    if (noValue.includes(option)) continue;
+    const boolAttached = option.match(/^(--[a-z][a-z0-9-]*)=(?:true|false)$/);
+    if (boolAttached !== null && noValue.includes(boolAttached[1])) continue;
+    if (takesValue.includes(option)) {
+      if (!valueOk(take())) return null;
+      continue;
+    }
+    const attached = option.match(/^(--[a-z][a-z0-9-]*)=(.+)$/);
+    if (attached !== null && takesValue.includes(attached[1])) {
+      if (!valueOk(attached[2])) return null;
+      continue;
+    }
+    if (/^-[A-Za-z0-9]/.test(option)) {
+      const chars = option.slice(1);
+      let ok = true;
+      for (let i = 0; i < chars.length; i += 1) {
+        const c = chars[i];
+        if ('ecCfinpuw'.includes(c)) continue;
+        if ('BHoSW'.includes(c)) {
+          const v = i + 1 < chars.length ? chars.slice(i + 1).replace(/^=/, '') : take();
+          if (!valueOk(v)) ok = false;
+          break;
+        }
+        ok = false;
+        break;
+      }
+      if (!ok) return null;
+      continue;
+    }
+    return null;
+  }
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program, an option, an
+ * assignment or a trailing slash names none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name.startsWith('-') || /\s/.test(program)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**

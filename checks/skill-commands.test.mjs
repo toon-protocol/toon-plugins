@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under apptainer exec is read, with its flags', () => {
+  const text = [
+    'Run `apptainer exec app.sif toon status --relay r`,',
+    'or `apptainer exec --nv -B /data:/data docker://img toon-client send --amount 5`.',
+    'Or `X=1 /usr/bin/apptainer exec --cleanenv=true /tmp/app.sif /opt/bin/toon version --short`,',
+    'or `apptainer exec app.sif apptainer exec other.sif toon-client up --bogus`.',
+    'Not `apptainer exec app.sif`, `apptainer shell app.sif`,',
+    '`apptainer exec --bogus app.sif toon status`, `apptainer exec --bind`,',
+    'or `apptainer exec -- app.sif toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
