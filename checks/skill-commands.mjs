@@ -129,7 +129,18 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `gdb` is read through only in its `--args` (or `--no-escape-args`) form, where everything
+ * after that option is the program and its own arguments (`gdb -q -batch -ex run --args toon
+ * up`): a plain `gdb toon core` names an executable and a core file, not a command and its
+ * words, so it is left as it is. Before `--args`, gdb's documented options may appear in
+ * their long form with one or two dashes (`--batch`, `-batch`, `--directory=src`,
+ * `-directory src`) or abbreviated (`-q`, `-nx`, `-ex run`, `-iex 'set pagination off'`).
+ * Anything gdb itself answers or refuses without naming an inferior command -- `-h`/`--help`,
+ * `--version`, `--configuration`, `--core`/`--pid`/`--se`/`--exec` (they pick a core, a
+ * running process or an executable of their own), a positional argument before `--args`, an
+ * unknown or abbreviated long option, a value option with no value, and `--args` with no
+ * program after it -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +148,109 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      // A nested `gdb --args gdb --args ...` names the inner one as its program, so
+      // read through each in turn; variable assignments are the shell's only before
+      // the first.
+      for (let first = true; ; first = false) {
+        const inner = withoutGdb(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The program and arguments a leading `gdb --args` names, or null when `command` does
+ * not start with a form of it that names one (see `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutGdb(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*gdb\s+/
+    : /^gdb\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+  let rest = command.slice(head[0].length);
+  // The next word of `rest` and what follows it, or null at the end. A word may be
+  // quoted whole or in part, as an option value is: `-iex "set pagination off"`.
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  // A separate option value: present, and not another option (a lone `-` is a value,
+  // as `-x -` reads GDB commands from stdin).
+  const takeValue = () => {
+    const value = take();
+    return value !== null && (value === '-' || !value.startsWith('-')) ? value : null;
+  };
+  const longValue = new Set([
+    'cd', 'command', 'data-directory', 'directory', 'eval-command', 'init-command',
+    'init-eval-command', 'interpreter', 'symbols', 'tty',
+  ]);
+  const longFlag = new Set([
+    'batch', 'batch-silent', 'fullname', 'nh', 'nx', 'quiet', 'readnever', 'readnow',
+    'return-child-result', 'silent', 'tui', 'write',
+  ]);
+  const shortValue = new Set(['b', 'd', 'D', 'i', 'l', 's', 'x', 'ex', 'iex', 'ix']);
+  const shortFlag = new Set(['f', 'n', 'q', 'nh', 'nx', 'tui']);
+  for (;;) {
+    const word = take();
+    if (word === null) return null; // no `--args`: gdb names no inferior command
+    if (!/^--?[A-Za-z]/.test(word)) return null; // a positional: prog/core, or `--`
+    const eq = word.indexOf('=');
+    const name = (eq === -1 ? word : word.slice(0, eq)).replace(/^-+/, '');
+    const value = eq === -1 ? null : word.slice(eq + 1);
+    if (name === 'args' || name === 'no-escape-args') {
+      if (value !== null) return null;
+      const program = take();
+      if (program === null || program.startsWith('-')) return null;
+      return named(program, rest, unquote);
+    }
+    // `--core`/`--pid`/`--se`/`--exec` and `-c`/`-p`/`-e` pick the debuggee
+    // themselves, and `--help`/`--version`/`--configuration` and `-h` answer and
+    // exit: none of them is in the sets below, so each is left as it is.
+    if (longFlag.has(name) || shortFlag.has(name)) {
+      if (value !== null) return null;
+      continue;
+    }
+    if (longValue.has(name) || shortValue.has(name)) {
+      if (value !== null) {
+        if (value === '') return null;
+        continue;
+      }
+      if (takeValue() === null) return null;
+      continue;
+    }
+    return null; // an unknown, abbreviated or debuggee-picking option, ...
+  }
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program or a trailing slash names
+ * none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || /\s/.test(program) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**

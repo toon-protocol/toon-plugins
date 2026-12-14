@@ -285,6 +285,21 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command named by gdb --args is read, with its flags', () => {
+  const text = [
+    'Run `gdb --args toon status --relay r`, `gdb -q -batch -ex run --args toon up --bogus` or',
+    '`gdb --directory=src --no-escape-args /usr/bin/toon send --amount 5`, not `gdb toon core`,',
+    '`gdb --core=core --args toon status` or `gdb --help --args toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['up'], ['send']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['send'], flag: '--amount' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
