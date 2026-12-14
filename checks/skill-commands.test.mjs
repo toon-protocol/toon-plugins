@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under fnm exec is read, with its flags', () => {
+  const text = [
+    'Run `fnm exec toon status --relay r`,',
+    'or `fnm exec --using=20 -- toon-client send --amount 5`.',
+    'Or `X=1 /usr/bin/fnm exec 18 /opt/bin/toon version --short`,',
+    'or `fnm exec fnm exec toon-client up --bogus`.',
+    'Not `fnm exec --help`, `fnm exec --using`,',
+    '`fnm use 20`, `fnm exec --bogus toon status`,',
+    'or `fnm exec 20`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
