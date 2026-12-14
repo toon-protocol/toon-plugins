@@ -302,6 +302,14 @@ test('a double-backtick span is one span, and a flag before a full stop or comma
   ]);
 });
 
+test('sentence punctuation after a command word or a flag does not hide it', () => {
+  const text = 'Run `toon frobnicate.`, `toon-client channel status!` or `toon send --bogus?`, not `toon send,`.';
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['frobnicate'], ['send'], ['send']]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['channel', 'status']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [{ command: ['send'], flag: '--bogus' }]);
+});
+
 test('a flag on a line continued with a backslash is the command\'s', () => {
   const text = ['```sh', 'toon send <to> \\', '  --max-fee 3 \\', '  --relay r', '```'].join('\n');
 

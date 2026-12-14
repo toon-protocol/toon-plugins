@@ -80,7 +80,7 @@ export function namedFlags(text, binary) {
     const command = commandPath(rest);
     const flags = rest
       .split(/\s+/)
-      .map((word) => word.match(/^(--[a-z][a-z0-9-]*)(?:=.*|[.,:]+)?$/)?.[1])
+      .map((word) => word.match(/^(--[a-z][a-z0-9-]*)(?:=.*|[.,:!?]+)?$/)?.[1])
       .filter((flag) => flag !== undefined && flag !== '--help');
     return [...new Set(flags)].map((flag) => ({ command, flag }));
   });
@@ -283,9 +283,12 @@ function splitCodeBlocks(text) {
 /** @param {string} rest */
 function commandPath(rest) {
   const path = [];
-  for (const word of rest.split(/\s+/).filter(Boolean)) {
+  for (const raw of rest.split(/\s+/).filter(Boolean)) {
+    // Sentence punctuation a span ends with (`toon send.`) is not part of the word.
+    const word = raw.replace(/[.,:!?]+$/, '');
     if (!/^[a-z-]+$/.test(word) || word.startsWith('-')) break;
     path.push(word);
+    if (word !== raw) break;
   }
   return path;
 }
