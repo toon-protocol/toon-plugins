@@ -129,7 +129,16 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `bunx` (or its alias `bun x`) is read through to the package executable it runs:
+ * `bunx [options] <executable>[@version] [arguments...]`, where the options come before
+ * the executable and everything from the executable on is that executable's own, flags
+ * included. With `-p`/`--package` the executable is a program name (a path to it names
+ * the same command); without it a scoped package (`@scope/name`) is left alone, since
+ * the binary it provides cannot be read off the package name. Anything `bunx` answers
+ * without running a named executable -- `--help`/`--version`/`--revision`, an unknown
+ * option, a value option with no value, and no executable at all -- is left as it is,
+ * as is a value on a value-less option, which no skill needs to write.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +146,122 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      // A nested `bunx bunx ...` names the inner one as its executable, so read
+      // through each in turn; variable assignments are the shell's only before the first.
+      for (let first = true; ; first = false) {
+        const inner = withoutBunx(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `bunx`/`bun x` runs, or null when `command`
+ * does not start with a form of it that runs one (see `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutBunx(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:bunx|bun\s+x)\s+/
+    : /^(?:bunx|bun\s+x)\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+  let rest = command.slice(head[0].length);
+  // The next word of `rest` and what follows it, or null at the end. A word may be
+  // quoted whole or in part, as an option value is: `--env-file ".env local"`.
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  const flags = new Set(['b',
+    'bun', 'no-install', 'use-system-ca', 'use-openssl-ca', 'use-bundled-ca',
+    'trust', 'verbose', 'silent']);
+  const values = new Set(['p', 'package', 'cwd', 'env-file', 'minimum-release-age']);
+  let packaged = false;
+  // Options, then the executable: the first word that is not an option.
+  for (;;) {
+    const saved = rest;
+    const word = take();
+    if (word === null) return null;
+    if (!word.startsWith('-') || word === '-') {
+      rest = saved;
+      break;
+    }
+    if (word.startsWith('--')) {
+      const eq = word.indexOf('=');
+      const name = eq === -1 ? word.slice(2) : word.slice(2, eq);
+      const value = eq === -1 ? null : word.slice(eq + 1);
+      if (flags.has(name)) {
+        if (value !== null) return null;
+      } else if (values.has(name)) {
+        if (value === '') return null;
+        if (value === null && take() === null) return null;
+        if (name === 'package') packaged = true;
+      } else {
+        return null; // an unknown option, `--help`/`--version`/`--revision` among them
+      }
+      continue;
+    }
+    // Short options bundle (`-bp pkg`); a value option takes the rest of the word,
+    // after an optional `=`, or the next word whatever it starts with.
+    let consumed = false;
+    for (let i = 1; i < word.length; i += 1) {
+      const name = word[i];
+      if (flags.has(name)) continue;
+      if (!values.has(name)) return null;
+      const glued = word.slice(i + 1).replace(/^=/, '');
+      if (glued === '' && take() === null) return null;
+      if (name === 'p') packaged = true;
+      consumed = true;
+      break;
+    }
+    if (!consumed && word.length === 1) return null;
+  }
+  const program = take();
+  if (program === null) return null;
+  if (packaged) {
+    // The executable is a program name here, not a package: an `@` in it is no
+    // version this check can strip, so such a word names nothing it can read.
+    if (unquote(program).includes('@')) return null;
+    return named(program, rest, unquote);
+  }
+  const executable = unquote(program);
+  // A scoped package or a path names no binary this check can read off the word.
+  if (executable.includes('/') || executable.startsWith('-') || /\s/.test(executable)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(executable)) return null;
+  const at = executable.indexOf('@');
+  const name = at === -1 ? executable : executable.slice(0, at);
+  if (name === '' || (at !== -1 && executable.slice(at + 1) === '')) return null;
+  return rest === '' ? name : `${name} ${rest}`;
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program or a trailing slash names
+ * none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name === '-' || /\s/.test(program) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**
