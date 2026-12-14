@@ -148,6 +148,16 @@ test('collects the long flags each named command passes', () => {
   assert.deepEqual(namedFlags(text, 'toon-client'), [{ command: ['send'], flag: '--amount' }]);
 });
 
+test('a long flag with a capital, digit or underscore is still a flag, so it is checked', () => {
+  const text = 'Run `toon send --Relay wss://r --dry_run --2fa --dry_run=true`.';
+
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--Relay' },
+    { command: ['send'], flag: '--dry_run' },
+    { command: ['send'], flag: '--2fa' },
+  ]);
+});
+
 test('a flag the lowest version lacks fails, and a global flag on the binary passes', async () => {
   const root = repo({
     'plugins/toon-client/skills/sending-with-toon-client/SKILL.md': sendingWithToonClient(
