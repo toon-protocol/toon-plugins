@@ -285,6 +285,26 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command spawned under systemd-nspawn is read, with its flags', () => {
+  const text = [
+    'Run `systemd-nspawn -D /srv/box toon status --relay wss://relay.example` first.',
+    'Or `systemd-nspawn --directory=/srv/box --user=root /usr/local/bin/toon up --bogus` to start it.',
+    'Or `systemd-nspawn -qx -D /srv/box -a toon send --amount 5` to send.',
+    'Or `systemd-nspawn --image=/srv/box.raw -- toon version --short` for the version.',
+    // `--boot` hands its arguments to init, `--help` prints and exits, and the last
+    // names no command at all, so none of these spawn the command they name.
+    'Not `systemd-nspawn -b -D /srv/box toon status`, nor `systemd-nspawn --help toon`, nor `systemd-nspawn -D /srv/box`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['up'], ['send'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['send'], flag: '--amount' },
+    { command: ['version'], flag: '--short' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 

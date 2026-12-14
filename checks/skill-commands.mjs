@@ -129,7 +129,21 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `systemd-nspawn` is read through to the command it spawns in its container: the first
+ * non-option word is that command (a path to it names the same command, so
+ * `systemd-nspawn -D /srv/box /usr/local/bin/toon status` runs `toon status`), and the words
+ * after it are its own, flags included. Its options are read as `getopt_long` reads them:
+ * a long option may be abbreviated to any unambiguous prefix (`--direc=/srv/box`), a value
+ * option takes its value after `=` or as the next word (`--user root`), the optional-value
+ * options (`--volatile`, `--private-users`) take one only after `=`, so the word after a bare
+ * one is the command, and short options cluster, a value one taking the rest of its cluster
+ * or the next word (`-qxD /srv/box`, `-D/srv/box`). Anything `systemd-nspawn` itself refuses
+ * or answers without spawning a command -- an unknown or ambiguous option (`--bogus`,
+ * `--private`), a value on an option that takes none (`--quiet=x`, `-q=x`), `--help`/`-h`,
+ * `--version`, `--template=` combined with `--ephemeral`, a `--setenv=` that names no
+ * variable -- is left as it is, as is `--boot`/`-b`, whose arguments are the init program's,
+ * not a command's, and a `systemd-nspawn` with no command word, which launches a shell.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +151,134 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      // A `systemd-nspawn` inside the container spawns the inner one, so read through
+      // each in turn; variable assignments are the shell's only before the first.
+      for (let first = true; ; first = false) {
+        const inner = withoutSystemdNspawn(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command a leading `systemd-nspawn` spawns, or null when `command` does not start
+ * with a form of it that spawns a command (see `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutSystemdNspawn(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*systemd-nspawn\s+/
+    : /^systemd-nspawn\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+  let rest = command.slice(head[0].length);
+  // The next word of `rest` and what follows it, or null at the end.
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|\S+)(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  // A `--setenv=` value names a variable, optionally with its value; anything else is
+  // refused before a command is spawned.
+  const setenv = (value) => /^[A-Za-z_][A-Za-z0-9_]*(=.*)?$/.test(unquote(value));
+  const long = new Map([
+    ...[
+      'help', 'version', 'quiet', 'no-pager', 'ephemeral', 'read-only', 'as-pid2', 'boot',
+      'keep-unit', 'private-network', 'network-veth', 'no-new-privileges',
+    ].map((name) => [name, 'plain']),
+    ...['volatile', 'private-users', 'private-users-chown'].map((name) => [name, 'optional']),
+    ...[
+      'settings', 'directory', 'template', 'image', 'image-policy', 'oci-bundle',
+      'root-hash', 'root-hash-sig', 'verity-data', 'pivot-root', 'chdir', 'setenv', 'user',
+      'kill-signal', 'notify-ready', 'suppress-sync', 'machine', 'hostname', 'uuid', 'slice',
+      'property', 'register', 'private-users-ownership', 'network-interface',
+      'network-macvlan', 'network-ipvlan', 'network-veth-extra', 'network-bridge',
+      'network-zone', 'network-namespace-path', 'port', 'capability', 'drop-capability',
+      'ambient-capability', 'system-call-filter', 'selinux-context', 'selinux-apifs-context',
+      'rlimit', 'oom-score-adjust', 'cpu-affinity', 'personality', 'resolv-conf', 'timezone',
+      'link-journal', 'bind', 'bind-ro', 'inaccessible', 'tmpfs', 'overlay', 'overlay-ro',
+      'bind-user', 'console', 'set-credential', 'load-credential',
+    ].map((name) => [name, 'valued']),
+  ]);
+  let ephemeral = false;
+  let template = false;
+  for (;;) {
+    const word = take();
+    if (word === null) return null; // no command word: it launches a shell
+    if (word !== '--' && !word.startsWith('-')) {
+      // The command word itself; a path to the program names the same command.
+      const program = unquote(word);
+      if (/\s/.test(program)) return null; // one quoted word is a program name, not a line
+      const name = program.slice(program.lastIndexOf('/') + 1);
+      if (name === '') return null;
+      return rest === '' ? name : `${name} ${rest}`;
+    }
+    if (word === '--') {
+      const program = take();
+      if (program === null) return null;
+      const name = unquote(program);
+      if (/\s/.test(name)) return null;
+      const base = name.slice(name.lastIndexOf('/') + 1);
+      if (base === '') return null;
+      return rest === '' ? base : `${base} ${rest}`;
+    }
+    if (word.startsWith('--')) {
+      const eq = word.indexOf('=');
+      const given = eq === -1 ? word.slice(2) : word.slice(2, eq);
+      // `getopt_long` accepts any unambiguous abbreviation; an exact name wins.
+      const matches = long.has(given)
+        ? [given]
+        : [...long.keys()].filter((name) => name.startsWith(given));
+      if (matches.length !== 1) return null; // unknown, or ambiguous like `--private`
+      const [name] = matches;
+      const kind = long.get(name);
+      // Help and version print and exit; `--boot` hands its arguments to init.
+      if (name === 'help' || name === 'version' || name === 'boot') return null;
+      if (name === 'ephemeral') ephemeral = true;
+      if (name === 'template') template = true;
+      if (ephemeral && template) return null; // may not be combined
+      if (kind === 'plain') {
+        if (eq !== -1) return null; // takes no value
+        continue;
+      }
+      if (kind === 'optional') continue; // a value only ever follows `=`
+      const value = eq === -1 ? take() : word.slice(eq + 1);
+      if (value === null) return null; // the value is the next word, and there is none
+      if (name === 'setenv' && !setenv(value)) return null;
+      continue;
+    }
+    // A short cluster: plain letters, until a value letter takes the rest of the
+    // cluster (or the next word) as its value.
+    const cluster = word.slice(1);
+    let consumed = false;
+    for (let i = 0; i < cluster.length; i += 1) {
+      const letter = cluster[i];
+      if ('hqxanUjP'.includes(letter)) {
+        if (letter === 'h') return null; // prints help and exits
+        if (letter === 'x') ephemeral = true;
+        if (ephemeral && template) return null;
+        continue;
+      }
+      if (letter === 'b') return null; // `--boot`: the arguments are init's
+      if (!'DiEuMSpZL'.includes(letter)) return null; // unknown, `=` included
+      const value = i + 1 < cluster.length ? cluster.slice(i + 1) : take();
+      if (value === null) return null;
+      if (letter === 'E' && !setenv(value)) return null;
+      consumed = true;
+      break;
+    }
+    if (!consumed && cluster === '') return null; // a lone `-` names no program
+  }
 }
 
 /**
