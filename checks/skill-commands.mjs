@@ -129,7 +129,17 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `rsh` is read through to the command it runs on its host: `rsh [options] [user@]host
+ * <command> [args]` (`rsh relay toon status`, `rsh -n -l ops relay -- /usr/bin/toon send`
+ * is not one: after the host every word is the remote command's, `--` included). Its
+ * options come before the host; a value option takes its value after `=`, glued to its
+ * short form (`-lops`), bundled after flag options (`-dnl ops`), or as the next word,
+ * whatever that word starts with. Everything from the remote command on is that
+ * command's own. Anything `rsh` answers or logs into without running a named command --
+ * `-V`/`--version`, `--help`/`--usage`, an unknown option, a value option with no value,
+ * a host with no command after it, and no host at all -- is left as it is, as is a value
+ * on a value-less option, which no skill needs to write.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +147,109 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      // A nested `rsh host rsh host ...` names the inner one as its command, so read
+      // through each in turn; variable assignments are the shell's only before the first.
+      for (let first = true; ; first = false) {
+        const inner = withoutRsh(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `rsh` runs on its host, or null when `command`
+ * does not start with a form of it that runs one (see `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutRsh(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*rsh\s+/
+    : /^rsh\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+  let rest = command.slice(head[0].length);
+  // The next word of `rest` and what follows it, or null at the end. A word may be
+  // quoted whole or in part, as an option value is: `-l "ops user"`.
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  const flags = new Set(['4', '6', '8', 'd', 'n', 'K', 'x', 'E',
+    'ipv4', 'ipv6', '8-bit', 'debug', 'no-input', 'kerberos', 'encrypt', 'no-escape']);
+  const values = new Set(['e', 'l', 'k', 'escape', 'user', 'realm']);
+  // Options, then the host. `--` ends the options, so the word after it is the host
+  // even when it starts with `-` no longer: such a host names nothing here either.
+  for (;;) {
+    const saved = rest;
+    const word = take();
+    if (word === null) return null;
+    if (word === '--') break;
+    if (!word.startsWith('-') || word === '-') {
+      rest = saved;
+      break;
+    }
+    if (word.startsWith('--')) {
+      const eq = word.indexOf('=');
+      const name = eq === -1 ? word.slice(2) : word.slice(2, eq);
+      const value = eq === -1 ? null : word.slice(eq + 1);
+      if (flags.has(name)) {
+        if (value !== null) return null;
+      } else if (values.has(name)) {
+        if (value === '') return null;
+        if (value === null && take() === null) return null;
+      } else {
+        return null; // an unknown option, `--help`/`--version` among them
+      }
+      continue;
+    }
+    // Short options bundle (`-dn`); a value option takes the rest of the word, after
+    // an optional `=`, or the next word whatever it starts with.
+    let consumed = false;
+    for (let i = 1; i < word.length; i += 1) {
+      const name = word[i];
+      if (flags.has(name)) continue;
+      if (!values.has(name)) return null;
+      const glued = word.slice(i + 1).replace(/^=/, '');
+      if (glued === '' && take() === null) return null;
+      consumed = true;
+      break;
+    }
+    if (!consumed && word.length === 1) return null;
+  }
+  const host = take();
+  if (host === null || host.startsWith('-') || /^[A-Za-z_][A-Za-z0-9_]*=/.test(host)) return null;
+  const program = take();
+  if (program === null || program.startsWith('-')) return null;
+  return named(program, rest, unquote);
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program or a trailing slash names
+ * none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name === '-' || /\s/.test(program) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**
