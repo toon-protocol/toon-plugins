@@ -129,7 +129,18 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `runcon` is read through to the command it runs in another SELinux context:
+ * `runcon -t httpd_t toon status`, `runcon --user=u --role=r toon up` and
+ * `runcon unconfined_u:unconfined_r:unconfined_t:s0 toon send` all run that command, so its
+ * name and flags are the skill's. A bare first word is the context, not the command
+ * (`runcon toon status` runs `status`), so it is read through only when it is a context
+ * (user:role:type, with an optional range) or when a `-u`/`-r`/`-t`/`-l` option (long forms
+ * and their unambiguous abbreviations included) already named part of the context. `-c` /
+ * `--compute` alone names no part of it, so `runcon -c toon status` still runs `status`.
+ * Anything `runcon` itself refuses -- an unknown or ambiguous option (`--bogus`, `--r=x`),
+ * `--help`/`--version`, a repeated `-u`/`-r`/`-t`/`-l`, a missing or empty value -- runs no
+ * command, so such a line is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +148,96 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      // A nested `runcon` runs the inner one, so read through each in turn; variable
+      // assignments are the shell's only before the first.
+      for (let first = true; ; first = false) {
+        const inner = withoutRuncon(rest, first);
+        if (inner === null) return rest;
+        rest = inner;
+      }
+    });
+}
+
+/**
+ * The command a leading `runcon` runs, or null when `command` does not start with a
+ * `runcon` form that runs one (see `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede `runcon`
+ * @returns {string | null}
+ */
+function withoutRuncon(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*runcon\s+/
+    : /^runcon\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+  let rest = command.slice(head[0].length);
+  const named = new Set(); // the context parts -u/-r/-t/-l already given
+  const long = { compute: 'c', type: 't', user: 'u', role: 'r', range: 'l' };
+  // The next word of `rest` and what follows it, or null at the end.
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|\S+)(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  for (;;) {
+    const before = rest;
+    const word = take();
+    if (word === null) return null; // `runcon` with no command prints a context
+    if (word === '--') {
+      // What follows is read as below: a command when an option named part of the
+      // context, otherwise the context itself.
+      const next = rest;
+      const first = take();
+      if (first === null) return null;
+      if (named.size > 0) return next;
+      return isContext(first) && rest !== '' ? rest : null;
+    }
+    if (word.startsWith('--')) {
+      const [name, ...value] = word.slice(2).split('=');
+      const matches = Object.keys(long).filter((option) => option.startsWith(name));
+      if (name === '' || matches.length !== 1) return null;
+      const part = long[matches[0]];
+      if (part === 'c') {
+        if (value.length > 0) return null; // --compute takes no argument
+        continue;
+      }
+      if (named.has(part)) return null; // runcon: multiple types (etc.)
+      named.add(part);
+      const given = value.length > 0 ? value.join('=') : take();
+      if (given === null || given === '' || given.startsWith('=')) return null;
+      continue;
+    }
+    if (word.startsWith('-') && word !== '-') {
+      let cluster = word.slice(1);
+      while (cluster !== '') {
+        const part = cluster[0];
+        cluster = cluster.slice(1);
+        if (part === 'c') continue;
+        if (!'urtl'.includes(part) || named.has(part)) return null;
+        named.add(part);
+        // The rest of the word is the value (`-thttpd_t`), else the next word is.
+        const given = cluster !== '' ? cluster : take();
+        if (given === null || given === '' || given.startsWith('=')) return null;
+        cluster = '';
+      }
+      continue;
+    }
+    // The first plain word: the command when an option named part of the context,
+    // otherwise the context, with the command after it.
+    if (named.size > 0) return before;
+    return isContext(word) && rest !== '' ? rest : null;
+  }
+}
+
+/** Whether `word` is an SELinux context: user:role:type, with an optional range. */
+function isContext(word) {
+  return /^[A-Za-z0-9_.-]+(?::[A-Za-z0-9_.,-]+){2,}$/.test(word);
 }
 
 /**

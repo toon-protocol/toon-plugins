@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under runcon is read, with its flags', () => {
+  const text = [
+    'Run `runcon -t httpd_t toon status --relay r`, or `runcon --user=u --role=r toon up --bogus`.',
+    '```',
+    'FOO=bar runcon unconfined_u:unconfined_r:unconfined_t:s0 toon version --short',
+    'runcon -c -l s0 -- toon send --amount 5',
+    'runcon toon status',
+    'runcon -c toon status',
+    'runcon --help toon status',
+    'runcon -t a -t b toon status',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['up'], ['version'], ['send']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['version'], flag: '--short' },
+    { command: ['send'], flag: '--amount' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
