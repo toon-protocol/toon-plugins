@@ -129,7 +129,24 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `uv run` is read through to the command it runs in the project
+ * environment: `uv run [options] [--] command [...args]`, where
+ * `--no-project`, `--isolated`, `--active`, `--no-active`, `--frozen`,
+ * `--locked`, `--no-sync`, `--all-extras`, `--all-groups`,
+ * `--no-default-groups`, `--no-dev`, `--only-dev`, `--no-env-file`,
+ * `--managed-python`, `--no-managed-python`, `--compile-bytecode`,
+ * `--no-progress` and `--no-sources` take no value, `--with`,
+ * `--with-editable`, `--with-requirements`, `--extra`, `--group`,
+ * `--no-group`, `--only-group`, `--package`, `--env-file`, `--python`
+ * (also `-p`), `--python-platform` and `--python-preference` take a
+ * value (after `=` or as the next word), and everything from the first
+ * non-option word on is the command's own, flags included; a path to
+ * the command names the same command. Anything uv answers without
+ * running a named command -- `-h`/`--help`, another subcommand, the
+ * `--script`/`-m`/`--module` forms (which name a script or module, not
+ * a command), an unknown option, a value option with a missing, empty
+ * or option-like value, and no command at all -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +154,98 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutUv(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `uv run` runs, or null when
+ * `command` does not start with a form of it that runs one (see
+ * `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutUv(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?uv\s+run\s+/
+    : /^(?:\S+\/)?uv\s+run\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  const valueOk = (value) => {
+    if (value === null) return false;
+    const v = unquote(value);
+    return v !== '' && !v.startsWith('-');
+  };
+  for (;;) {
+    const word = take();
+    if (word === null) return null;
+    const option = unquote(word);
+    if (option === '--') {
+      const program = take();
+      if (program === null) return null;
+      return named(program, rest, unquote);
+    }
+    if (["--no-project", "--isolated", "--active", "--no-active", "--frozen", "--locked", "--no-sync", "--all-extras", "--all-groups", "--no-default-groups", "--no-dev", "--only-dev", "--no-env-file", "--managed-python", "--no-managed-python", "--compile-bytecode", "--no-progress", "--no-sources"].includes(option)) continue;
+    const valueLong = ["--with", "--with-editable", "--with-requirements", "--extra", "--group", "--no-group", "--only-group", "--package", "--env-file", "--python", "--python-platform", "--python-preference"];
+    const attached = option.match(/^(--[a-z][a-z-]*)=(.+)$/);
+    if (valueLong.includes(option)) {
+      if (!valueOk(take())) return null;
+      continue;
+    }
+    if (attached !== null && valueLong.includes(attached[1])) {
+      if (!valueOk(attached[2])) return null;
+      continue;
+    }
+    if (["-p"].includes(option)) {
+      if (!valueOk(take())) return null;
+      continue;
+    }
+    const shortAttached = option.match(/^(-[a-z])(.+)$/);
+    if (shortAttached !== null && ["-p"].includes(shortAttached[1])) {
+      if (!valueOk(shortAttached[2])) return null;
+      continue;
+    }
+    if (option.startsWith('-')) return null;
+    return named(word, rest, unquote);
+  }
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program, an option, an
+ * assignment or a trailing slash names none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name.startsWith('-') || /\s/.test(program)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**
