@@ -129,7 +129,21 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `run0` is read through to the command it runs with elevated privileges:
+ * `run0 [options] [--] command [...args]`, where `--no-ask-password`,
+ * `--slice-inherit`, `--via-shell`, `--pty`, `--pty-late`, `--pipe`,
+ * `--empower`, `--same-root-dir` and the short `-k`, `-v`, `-i`, `-n` take
+ * no value, `--unit`, `--property`, `--description`, `--slice`, `--user`,
+ * `--group`, `--nice`, `--chdir`, `--setenv`, `--background`,
+ * `--shell-prompt-prefix`, `--lightweight`, `--area` and `--machine` and the
+ * short `-u`, `-g`, `-D` take a value (attached, after `=`, or as the next
+ * word), and everything from the first non-option word on is the command's
+ * own, flags included; a path to the command names the same command.
+ * Anything run0 answers without running a named command -- `-h`/`--help`,
+ * `-V`/`--version`, an unknown option, a value option with a missing, empty
+ * or option-like value, and no command at all (an interactive shell) -- is
+ * left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +151,109 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutRun0(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `run0` runs, or null when `command`
+ * does not start with a form of it that runs one (see `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutRun0(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?run0\s+/
+    : /^(?:\S+\/)?run0\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  const valueOk = (value) => {
+    if (value === null) return false;
+    const v = unquote(value);
+    return v !== '' && !v.startsWith('-');
+  };
+
+  for (;;) {
+    const word = take();
+    if (word === null) return null;
+    const option = unquote(word);
+    if (option === '--') {
+      const program = take();
+      if (program === null) return null;
+      return named(program, rest, unquote);
+    }
+    if (['--no-ask-password', '--slice-inherit', '--via-shell', '--pty',
+      '--pty-late', '--pipe', '--empower', '--same-root-dir'].includes(option)) continue;
+    const valueLong = ['--unit', '--property', '--description', '--slice',
+      '--user', '--group', '--nice', '--chdir', '--setenv', '--background',
+      '--shell-prompt-prefix', '--lightweight', '--area', '--machine'];
+    const attached = option.match(/^(--[a-z][a-z-]*)=(.+)$/);
+    if (valueLong.includes(option)) {
+      if (!valueOk(take())) return null;
+      continue;
+    }
+    if (attached !== null && valueLong.includes(attached[1])) {
+      if (!valueOk(attached[2])) return null;
+      continue;
+    }
+    if (/^-[A-Za-z]/.test(option)) {
+      const chars = option.slice(1);
+      let ok = true;
+      for (let i = 0; i < chars.length; i += 1) {
+        const c = chars[i];
+        if ('kvin'.includes(c)) continue;
+        if ('ugD'.includes(c)) {
+          const v = i + 1 < chars.length ? chars.slice(i + 1) : take();
+          if (!valueOk(v)) ok = false;
+          break;
+        }
+        ok = false;
+        break;
+      }
+      if (!ok) return null;
+      continue;
+    }
+    if (option.startsWith('-')) return null;
+    return named(word, rest, unquote);
+  }
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program, an option, an
+ * assignment or a trailing slash names none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name.startsWith('-') || /\s/.test(program)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**
