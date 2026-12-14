@@ -129,7 +129,21 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `lldb` is read through to the program it debugs: that program is its first positional
+ * argument, the value of `-f`/`--file`, or the first word after a bare `--`, and the plain
+ * words around it are that program's own arguments (`lldb -b -o run -- toon up`,
+ * `lldb --arch x86_64 /usr/bin/toon send`, `lldb -f toon status`). lldb's documented
+ * options may be intermixed with those words, in long form with one or two dashes
+ * (`--batch`, `-batch`, `--arch=x86_64`, `-arch x86_64`) or abbreviated (`-b`, `-x`,
+ * `-o run`, `-O 'settings set x y'`). A word starting with `-` before `--` is lldb's own,
+ * never the program's, so `lldb toon status --relay r` names no command this check can
+ * read: lldb refuses `--relay` itself. Anything lldb answers, attaches to or replays
+ * without naming a program and its words -- `-h`/`--help`, `-v`/`--version`,
+ * `--python-path`/`-P`, `--print-script-interpreter-info`, `--attach-name`/`-n`,
+ * `--attach-pid`/`-p`, `--wait-for`, `--core`/`-c`, `--repl`/`-r`, `--replay`, a second
+ * `--file`, an unknown option, a value option with no value, and no program at all --
+ * is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +151,127 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      // A nested `lldb -- lldb -- ...` names the inner one as its program, so read
+      // through each in turn; variable assignments are the shell's only before
+      // the first.
+      for (let first = true; ; first = false) {
+        const inner = withoutLldb(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The program and arguments a leading `lldb` names, or null when `command` does not
+ * start with a form of it that names one (see `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutLldb(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*lldb\s+/
+    : /^lldb\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+  let rest = command.slice(head[0].length);
+  // The next word of `rest` and what follows it, or null at the end. A word may be
+  // quoted whole or in part, as an option value is: `-O "settings set x y"`.
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  // A separate option value: present, and not another option (a lone `-` is a value).
+  const takeValue = () => {
+    const value = take();
+    return value !== null && (value === '-' || !value.startsWith('-')) ? value : null;
+  };
+  const longValue = new Set([
+    'arch', 'capture-path', 'one-line', 'one-line-before-file', 'one-line-on-crash',
+    'repl-language', 'script-language', 'source', 'source-before-file', 'source-on-crash',
+  ]);
+  const longFlag = new Set([
+    'batch', 'capture', 'debug', 'editor', 'local-lldbinit', 'no-lldbinit',
+    'no-use-color', 'no-use-colors', 'source-quietly',
+  ]);
+  const shortValue = new Set(['a', 'k', 'K', 'l', 'o', 'O', 'R', 's', 'S']);
+  const shortFlag = new Set(['b', 'd', 'e', 'Q', 'x', 'X']);
+  let program = null;
+  const args = [];
+  for (;;) {
+    const word = take();
+    if (word === null) break;
+    if (word === '--') {
+      // Everything after it is the program's: its name first, unless `-f` or a
+      // positional already named it, in which case all of it is its arguments.
+      if (program !== null) return named(program, [args.join(' '), rest].filter(Boolean).join(' '), unquote);
+      const namedProgram = take();
+      if (namedProgram === null || namedProgram.startsWith('-')) return null;
+      return named(namedProgram, [args.join(' '), rest].filter(Boolean).join(' '), unquote);
+    }
+    if (!word.startsWith('-') || word === '-') {
+      if (program === null) program = word;
+      else args.push(word);
+      continue;
+    }
+    if (!/^--?[A-Za-z]/.test(word)) return null; // `---batch` and the like
+    const eq = word.indexOf('=');
+    const name = (eq === -1 ? word : word.slice(0, eq)).replace(/^-+/, '');
+    const value = eq === -1 ? null : word.slice(eq + 1);
+    if (name === 'file' || name === 'f') {
+      if (program !== null) return null; // a second program names neither
+      const file = value === null ? takeValue() : value === '' ? null : value;
+      if (file === null) return null;
+      program = file;
+      continue;
+    }
+    // `--attach-name`/`--attach-pid`/`--core`/`--repl`/`--replay` pick what lldb
+    // works on themselves, `--wait-for` belongs to them, and `--help`/`--version`/
+    // `--python-path`/`--print-script-interpreter-info` answer and exit: none of
+    // them is in the sets below, so each is left as it is.
+    if (longFlag.has(name) || shortFlag.has(name)) {
+      if (value !== null) return null;
+      continue;
+    }
+    if (longValue.has(name) || shortValue.has(name)) {
+      if (value !== null) {
+        if (value === '') return null;
+        continue;
+      }
+      if (takeValue() === null) return null;
+      continue;
+    }
+    return null; // an unknown or debuggee-picking option, or a program flag
+  }
+  if (program === null) return null; // lldb alone, or options with no program
+  return named(program, args.join(' '), unquote);
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program or a trailing slash names
+ * none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name === '-' || /\s/.test(program) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**
