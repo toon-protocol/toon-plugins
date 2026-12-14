@@ -129,7 +129,22 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `ssh` is read through to the command it runs on the destination: the first plain word is
+ * the destination (`ssh relay toon status`, `ssh -p 2222 root@relay toon up`), the words
+ * after it are the remote command, and a quoted command is the shell line the remote shell
+ * reads (`ssh relay 'toon send --amount 5'`), as is a `-o RemoteCommand=` when no command
+ * word follows it. Its options are short only and cluster, a value option taking the rest
+ * of its cluster or the next word (`-p2222`, `-vp 2222`, `-oBatchMode=yes`), and they are
+ * read before the destination and again between it and the command word
+ * (`ssh relay -p 2222 toon status`); after the command word they are the command's own
+ * (`ssh relay toon status --relay r`), and after `--` nothing is an option
+ * (`ssh -- relay toon status`). Anything `ssh` itself refuses or answers without running
+ * the command -- an unknown or long option (`-Z`, `--bogus`), a missing or bad value
+ * (`-p x`, `-c bogus-cipher`, an unknown `-o` keyword), `-G`/`-V`/`-Q` (which print and
+ * exit), `-N`/`-s`/`-W`/`-O` and `-o SessionType=none`/`subsystem` (which run no command
+ * or a subsystem instead), a command word together with a `-o RemoteCommand=` that is not
+ * `none`, and a destination with no command at all (a login shell) -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +152,228 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      // A nested `ssh` runs the inner one on the far host, so read through each in
+      // turn; variable assignments are the shell's only before the first.
+      for (let first = true; ; first = false) {
+        const inner = withoutSsh(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command a leading `ssh` runs on its destination, or null when `command` does not
+ * start with a form of it that runs a command (see `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutSsh(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*ssh\s+/
+    : /^ssh\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+  let rest = command.slice(head[0].length);
+  // The next word of `rest` and what follows it, or null at the end.
+  const take = () => {
+    // A word may carry a quoted part, as in `-oRemoteCommand="toon status"`.
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"]+)+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  const port = (value) => /^\+?\d+$/.test(value.trim()) && +value >= 1 && +value <= 65535;
+  // A `-c`/`-m` list names only algorithms `ssh -Q cipher`/`mac` lists; `-c` alone
+  // takes a `^`/`+` prefix, and a trailing comma names nothing more.
+  const algorithms = (value, known, prefixed) => {
+    const list = prefixed && /^[+^]/.test(value) ? value.slice(1) : value;
+    return list.split(',').every((name, index, names) =>
+      name === '' ? index === names.length - 1 && names.length > 1 : known.includes(name));
+  };
+  const ciphers = [
+    '3des-cbc', 'aes128-cbc', 'aes192-cbc', 'aes256-cbc', 'aes128-ctr', 'aes192-ctr',
+    'aes256-ctr', 'aes128-gcm@openssh.com', 'aes256-gcm@openssh.com',
+    'chacha20-poly1305@openssh.com',
+  ];
+  const macs = [
+    'hmac-sha1', 'hmac-sha1-96', 'hmac-sha2-256', 'hmac-sha2-512', 'hmac-md5',
+    'hmac-md5-96', 'umac-64@openssh.com', 'umac-128@openssh.com', 'hmac-sha1-etm@openssh.com',
+    'hmac-sha1-96-etm@openssh.com', 'hmac-sha2-256-etm@openssh.com',
+    'hmac-sha2-512-etm@openssh.com', 'hmac-md5-etm@openssh.com', 'hmac-md5-96-etm@openssh.com',
+    'umac-64-etm@openssh.com', 'umac-128-etm@openssh.com',
+  ];
+  // The `ssh_config` keywords a `-o` may name, lower-cased as `ssh` reads them,
+  // legacy aliases included; an unknown one is refused unless an earlier
+  // `-o IgnoreUnknown=` pattern covers it.
+  const keywords = new Set((
+    'addkeystoagent addressfamily batchmode bindaddress bindinterface canonicaldomains ' +
+    'canonicalizefallbacklocal canonicalizehostname canonicalizemaxdots ' +
+    'canonicalizepermittedcnames casignaturealgorithms certificatefile channeltimeout ' +
+    'checkhostip ciphers clearallforwardings compression connectionattempts connecttimeout ' +
+    'controlmaster controlpath controlpersist dynamicforward enableescapecommandline ' +
+    'enablesshkeysign escapechar exitonforwardfailure fingerprinthash ' +
+    'forkafterauthentication forwardagent forwardx11 forwardx11timeout forwardx11trusted ' +
+    'gatewayports globalknownhostsfile globalknownhostsfile2 gssapiauthentication ' +
+    'gssapiclientidentity gssapidelegatecredentials gssapikeyexchange gssapirenewalforcesrekey ' +
+    'gssapiserveridentity gssapitrustdns gssapikexalgorithms hashknownhosts ' +
+    'hostbasedacceptedalgorithms hostbasedauthentication hostbasedkeytypes hostkeyalgorithms ' +
+    'hostkeyalias hostname identitiesonly identityagent identityfile identityfile2 ' +
+    'ignoreunknown include ipqos kbdinteractiveauthentication kbdinteractivedevices ' +
+    'challengeresponseauthentication kexalgorithms knownhostscommand localcommand ' +
+    'localforward loglevel logverbose macs nohostauthenticationforlocalhost ' +
+    'numberofpasswordprompts obscurekeystroketiming passwordauthentication ' +
+    'permitlocalcommand permitremoteopen pkcs11provider port preferredauthentications ' +
+    'protocol proxycommand proxyjump proxyusefdpass pubkeyacceptedalgorithms ' +
+    'pubkeyacceptedkeytypes pubkeyauthentication rekeylimit remotecommand remoteforward ' +
+    'requesttty requiredrsasize revokedhostkeys rsaauthentication rhostsauthentication ' +
+    'fallbacktorsh securitykeyprovider sendenv serveralivecountmax serveraliveinterval ' +
+    'sessiontype setenv smartcarddevice stdinnull streamlocalbindmask streamlocalbindunlink ' +
+    'stricthostkeychecking syslogfacility tcpkeepalive tag tunnel tunneldevice ' +
+    'updatehostkeys useprivilegedport user userknownhostsfile userknownhostsfile2 ' +
+    'verifyhostkeydns visualhostkey xauthlocation'
+  ).split(' '));
+  const ignored = [];
+  let remoteCommand; // the first `-o RemoteCommand=` wins, as in `ssh_config`
+  let sessionType;
+  // One `-o` value, read as a config line: a keyword, then its argument after `=` or
+  // whitespace. False when `ssh` refuses it before running anything.
+  const configOption = (value) => {
+    if (value.trim() === '') return true; // an empty `-o ''` names nothing
+    const line = value.match(/^\s*([A-Za-z][A-Za-z0-9]*)(?:\s*=\s*|\s+)(\S[\s\S]*)$/);
+    if (line === null) return false; // no argument after the keyword
+    const keyword = line[1].toLowerCase();
+    const argument = line[2].trimEnd();
+    if (keyword === 'ignoreunknown') {
+      ignored.push(...argument.split(',').map((pattern) => pattern.trim().toLowerCase()));
+      return true;
+    }
+    const covered = ignored.some((pattern) =>
+      new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`).test(keyword));
+    if (!keywords.has(keyword) && !covered) return false;
+    if (keyword === 'remotecommand' && remoteCommand === undefined) remoteCommand = argument;
+    if (keyword === 'sessiontype' && sessionType === undefined) {
+      sessionType = argument.toLowerCase();
+      if (!['default', 'none', 'subsystem'].includes(sessionType)) return false;
+    }
+    if (keyword === 'port' && !port(argument)) return false;
+    return true;
+  };
+  // A forwarding specification: `[bind:]port` (`-D`, and `-R` alone), a socket pair,
+  // or `[bind:]port:host:hostport` (`-L`/`-R`); `-W` is `host:port` alone.
+  const forwarding = (value, alone) => {
+    const host = String.raw`(?:\[[^\]]+\]|[^:\s]*)`;
+    const pair = value.match(new RegExp(`^${host}:(\\d+)$`));
+    if (pair !== null) return port(pair[1]);
+    if (alone && port(value)) return true;
+    if (/^\/[^:\s]*:\/[^:\s]*$/.test(value)) return true; // a Unix socket pair
+    const full = value.match(new RegExp(`^(?:${host}:)?(\\d+):${host}:(\\d+)$`));
+    return full !== null && port(full[1]) && port(full[2]);
+  };
+  const validValue = (letter, raw) => {
+    const value = unquote(raw);
+    switch (letter) {
+      case 'p': return port(value);
+      case 'e': return value === 'none' || value.length === 1 || /^\^.$/s.test(value);
+      case 'c': return algorithms(value, ciphers, true);
+      case 'm': return algorithms(value, macs, false);
+      case 'D': return forwarding(value, true) && !value.includes('/');
+      case 'L': return forwarding(value, false);
+      case 'R': return forwarding(value, true);
+      case 'W': {
+        const pair = value.match(/^(?:\[[^\]]+\]|[^:\s]+):(\d+)$/);
+        return pair !== null && port(pair[1]);
+      }
+      case 'w': return /^(?:any|\d+)(?::(?:any|\d+))?$/i.test(value);
+      case 'J': case 'F': case 'E': return value !== '';
+      case 'o': return configOption(value);
+      default: return true; // a path, name or tag `ssh` takes as it is
+    }
+  };
+  // The remote command line itself: leading assignments are the remote shell's, a path
+  // to the program names the same command, and a quoted word is the whole line.
+  const remote = (line) => {
+    const stripped = line.replace(
+      /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)+/, '');
+    const word = stripped.match(/^(?:"[^"]*"|'[^']*'|\S+)(?:\s+|$)/);
+    if (word === null) return null;
+    const program = unquote(word[0].trimEnd());
+    if (/\s/.test(program)) return remote(program); // one quoted shell line
+    const name = program.slice(program.lastIndexOf('/') + 1);
+    if (name === '') return null;
+    const args = stripped.slice(word[0].length);
+    return args === '' ? name : `${name} ${args}`;
+  };
+  let destination = null;
+  let separated = false; // `--` seen: the next word is the destination, then the command
+  for (;;) {
+    const word = take();
+    if (word === null) {
+      // No command word: a login shell, unless a `RemoteCommand` names the command.
+      if (destination === null || sessionType === 'none' || sessionType === 'subsystem') {
+        return null;
+      }
+      return remoteCommand !== undefined && remoteCommand !== 'none'
+        ? remote(remoteCommand)
+        : null;
+    }
+    if (!separated && word === '--') {
+      separated = true;
+      continue;
+    }
+    if (!separated && word.startsWith('-') && word !== '-') {
+      if (word.startsWith('--')) return null; // `ssh` has no long options
+      const cluster = word.slice(1);
+      for (let i = 0; i < cluster.length; i += 1) {
+        const letter = cluster[i];
+        // `-G`/`-V`/`-Q` print and exit; `-N` runs no command, `-s` a subsystem,
+        // `-W` forwards stdio and `-O` speaks to a master instead.
+        if ('GVQNs'.includes(letter)) return null;
+        if ('46AaCfgKkMnqTtVvXxYy'.includes(letter)) continue;
+        if (!'BbcDEeFIiJLlmOoPpRSWw'.includes(letter)) return null; // unknown, `=` included
+        if ('OW'.includes(letter)) return null;
+        const value = i + 1 < cluster.length ? cluster.slice(i + 1) : take();
+        if (value === null || !validValue(letter, value)) return null;
+        break; // the rest of the cluster was the value
+      }
+      continue;
+    }
+    if (destination === null) {
+      const name = unquote(word);
+      // A destination is one word naming a host, optionally `user@host` or an
+      // `ssh://` URI; a leading `-` or `@`, or a space in it, names none.
+      if (name === '' || /\s/.test(name) || name.startsWith('-') || name.startsWith('@')) {
+        return null;
+      }
+      destination = name;
+      if (separated) {
+        // After `--` the command follows at once, options and all its own.
+        const line = rest;
+        if (line === '') return remoteCommand !== undefined && remoteCommand !== 'none'
+          && sessionType !== 'none' && sessionType !== 'subsystem'
+          ? remote(remoteCommand)
+          : null;
+        if (sessionType === 'none' || sessionType === 'subsystem') return null;
+        if (remoteCommand !== undefined && remoteCommand !== 'none') return null;
+        return remote(line);
+      }
+      continue;
+    }
+    // The command word: the rest of the line is its own, flags included. A command
+    // word beside a `RemoteCommand` is refused, and a session that runs none or a
+    // subsystem never reaches it.
+    if (sessionType === 'none' || sessionType === 'subsystem') return null;
+    if (remoteCommand !== undefined && remoteCommand !== 'none') return null;
+    return remote(rest === '' ? word : `${word} ${rest}`);
+  }
 }
 
 /**

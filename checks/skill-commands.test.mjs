@@ -285,6 +285,26 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run over ssh is read, with its flags', () => {
+  const text = [
+    'Run `ssh relay toon status --relay wss://relay.example` first.',
+    'Or `ssh -p 2222 root@relay /usr/local/bin/toon up --bogus` to start it.',
+    "Or `ssh -oBatchMode=yes relay 'toon send --amount 5'` to send.",
+    'Or `ssh -o RemoteCommand="toon version --short" relay` for the version.',
+    // `-N` runs no command, `-G` prints the configuration and exits, and the last
+    // names no command at all, so none of these run the command they name.
+    'Not `ssh -N relay toon status`, nor `ssh -G relay toon`, nor `ssh relay`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['up'], ['send'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['send'], flag: '--amount' },
+    { command: ['version'], flag: '--short' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
