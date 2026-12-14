@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under conda run is read, with its flags', () => {
+  const text = [
+    'Run `conda run toon status --relay r`,',
+    'or `conda run -n work --live-stream -- toon-client send --amount 5`.',
+    'Or `X=1 /opt/conda/bin/conda run --prefix envs/work /opt/bin/toon version --short`,',
+    'or `conda run -- conda run toon-client up --bogus`.',
+    'Not `conda run --help`, `conda list`,',
+    '`conda run --bogus toon status`, `conda run --name`,',
+    'or `conda run --`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
