@@ -129,7 +129,18 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `rr` is read through to the program it records: `rr [global options] record [options]
+ * [--] <exe> [exe-args]`, with `record` itself optional (`rr toon status`,
+ * `rr -M record -n -o trace -- /usr/bin/toon send`, `rr record -hn toon up` is not one:
+ * rr takes no bundled short options). Its global options come before `record` and its
+ * record options after it; a value option takes its value after `=`, glued to its short
+ * form (`-o/tmp`, `-vNAME=VALUE`), or as the next word, whatever that word starts with.
+ * Everything from the executable on is that program's own. Anything rr answers or
+ * replays without recording a named program -- `-N`/`--version`, `-L`/`--list-commands`,
+ * another subcommand (`replay`, `dump`, ...), an unknown option, a value option with
+ * no value, and no executable at all -- is left as it is, as is a value on a value-less
+ * option, which no skill needs to write.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +148,138 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      // A nested `rr record rr record ...` names the inner one as its program, so read
+      // through each in turn; variable assignments are the shell's only before the first.
+      for (let first = true; ; first = false) {
+        const inner = withoutRr(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The program and arguments a leading `rr` records, or null when `command` does not
+ * start with a form of it that records one (see `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutRr(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*rr\s+/
+    : /^rr\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+  let rest = command.slice(head[0].length);
+  // The next word of `rest` and what follows it, or null at the end. A word may be
+  // quoted whole or in part, as an option value is: `-v "NAME=a b"`.
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  // One option of `specs` (short letter or long name -> whether it takes a value) read
+  // from the front of `rest`: true when one was read, false when the next word is not
+  // an option at all, and null when it is an option rr would refuse.
+  const option = (specs) => {
+    const saved = rest;
+    const word = take();
+    if (word === null || !word.startsWith('-') || word === '-') {
+      rest = saved;
+      return false;
+    }
+    if (word === '--') return 'end';
+    let name;
+    let value = null;
+    if (word.startsWith('--')) {
+      const eq = word.indexOf('=');
+      name = eq === -1 ? word.slice(2) : word.slice(2, eq);
+      value = eq === -1 ? null : word.slice(eq + 1);
+    } else if (/^-[A-Za-z]/.test(word)) {
+      name = word[1];
+      // A short option's value is glued on, after an optional `=`: `-o/tmp`, `-o=/tmp`.
+      value = word.length === 2 ? null : word.slice(word[2] === '=' ? 3 : 2);
+      if (value !== null && specs[name] === false) return null; // no bundling: `-hn`
+    } else {
+      return null;
+    }
+    if (!(name in specs)) return null; // an unknown option, or one of the other phase
+    if (!specs[name]) return value === null ? true : null;
+    if (value !== null) return value === '' ? null : true;
+    // rr takes the next word as the value whatever it starts with, `--` included.
+    return take() === null ? null : true;
+  };
+  const global = {
+    'disable-cpuid-faulting': false, 'disable-ptrace-exit-events': false,
+    'non-interactive': false, 'structured-errors': false, 'resource-path': true,
+    log: true, A: true, microarch: true, C: true, checksum: true, D: true,
+    'dump-on': true, E: false, 'fatal-errors': false, F: false, 'force-things': false,
+    K: false, 'check-cached-mmaps': false, M: false, 'mark-stdio': false,
+    S: false, 'suppress-environment-warnings': false, T: true, 'dump-at': true,
+    // `-N`/`--version` and `-L`/`--list-commands` answer and exit, so they are absent.
+  };
+  const record = {
+    'no-read-cloning': false, 'no-file-cloning': false, 'syscall-buffer-size': true,
+    nested: true, 'scarce-fds': false, 'setuid-sudo': false, 'bind-to-cpu': true,
+    'disable-cpuid-features': true, 'disable-cpuid-features-ext': true,
+    'disable-cpuid-features-xsave': true, 'num-cores': true, 'trace-id': true,
+    'copy-preload-src': false, 'syscall-buffer-sig': true, 'stap-sdt': false,
+    'unmap-vdso': false, 'disable-avx-512': false, asan: false, tsan: false,
+    'intel-pt': false, 'check-outside-mmaps': false, 'no-preload': false,
+    'disable-rrcalls': false, c: true, 'num-cpu-ticks': true, h: false, chaos: false,
+    i: true, 'ignore-signal': true, n: false, 'no-syscall-buffer': false,
+    p: true, 'print-trace-dir': true, o: true, 'output-trace-dir': true,
+    s: false, 'always-switch': false, t: true, 'continue-through-signal': true,
+    u: false, 'cpu-unbound': false, v: true, env: true, w: false, wait: false,
+  };
+  // Global options, then either `record` and its options, a bare `--`, or the
+  // executable itself (`record` is implied). Another subcommand is read as that
+  // executable, which names no client command, so it needs no list of its own.
+  let phase = global;
+  for (;;) {
+    const read = option(phase);
+    if (read === null) return null;
+    if (read === true) continue;
+    if (read === 'end') break;
+    if (phase === global) {
+      const saved = rest;
+      if (take() === 'record') {
+        phase = record;
+        continue;
+      }
+      rest = saved;
+    }
+    break;
+  }
+  const program = take();
+  if (program === null || program.startsWith('-')) return null;
+  return named(program, rest, unquote);
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program or a trailing slash names
+ * none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name === '-' || /\s/.test(program) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**
