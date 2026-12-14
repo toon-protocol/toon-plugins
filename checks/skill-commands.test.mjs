@@ -285,6 +285,25 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under capsh is read, with its flags', () => {
+  const text = [
+    "Run `capsh --drop=cap_sys_admin -- -c 'toon status --relay wss://relay.example'` first.",
+    "Or `capsh -+ -c 'toon up --bogus'` to start it.",
+    'Or `capsh --shell=/usr/local/bin/toon -- version --short` for the version.',
+    "Or `capsh == -- -c 'toon send --amount 5'` to send.",
+    // None of these run the command: bash is asked for a script file named `toon`,
+    // `capsh` prints its help, and the last names no command at all.
+    'Not `capsh -- toon status`, nor `capsh --help -- -c \'toon status\'`, nor `capsh --drop=cap_sys_admin`.',
+  ].join('\n');
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['up'], ['version'], ['send']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['version'], flag: '--short' },
+    { command: ['send'], flag: '--amount' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 

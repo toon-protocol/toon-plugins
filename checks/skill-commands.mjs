@@ -129,7 +129,17 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `capsh` is read through to the command it runs with adjusted capabilities: it hands the
+ * words after `--` (or `-+`) to `/bin/bash`, so only a `-c` string among them is a command
+ * (`capsh --drop=cap_sys_admin -- -c 'toon status'` runs it, while `capsh -- toon status`
+ * asks bash for a script file named `toon`), unless `--shell=` names another program, which
+ * receives those words itself (`capsh --shell=/usr/local/bin/toon -- status` runs
+ * `toon status`). `==` and `=+` re-exec `capsh`, so parsing continues after them with the
+ * default shell again. Anything `capsh` itself refuses or answers without running a command
+ * -- an unknown or abbreviated option (`--bogus`, `--dro=...`), a value option without its
+ * `=value`, a value on an option that takes none, `--help`/`-h`, `--license`, a plain word
+ * before `--` -- is left as it is, as is a `capsh` with no `--`/`-+`, which simply exits.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +147,131 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      // A `capsh` inside the `-c` string runs the inner one, so read through each in
+      // turn; variable assignments are the shell's only before the first.
+      for (let first = true; ; first = false) {
+        const inner = withoutCapsh(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command a leading `capsh` runs, or null when `command` does not start with a form
+ * of it that runs a command (see `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutCapsh(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*capsh\s+/
+    : /^capsh\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+  let rest = command.slice(head[0].length);
+  // The next word of `rest` and what follows it, or null at the end.
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|\S+)(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const valued = new Set([
+    'addamb', 'cap-uid', 'caps', 'chroot', 'decode', 'delamb', 'drop', 'explain',
+    'forkfor', 'gid', 'groups', 'has-a', 'has-b', 'has-i', 'has-p', 'iab', 'inh',
+    'inmode', 'is-uid', 'is-gid', 'keep', 'killit', 'secbits', 'shell', 'suggest',
+    'supports', 'uid', 'user',
+  ]);
+  const plain = new Set([
+    'current', 'has-ambient', 'has-no-new-privs', 'mode', 'modes', 'no-new-privs',
+    'noamb', 'noenv', 'print', 'quiet', 'strict',
+  ]);
+  let shell = null; // the `--shell=` program; null is the default `/bin/bash`
+  for (;;) {
+    const word = take();
+    if (word === null) return null; // no `--`: it adjusts capabilities and exits
+    if (word === '--' || word === '-+') return capshShellCommand(shell, rest);
+    if (word === '==' || word === '=+') {
+      shell = null; // re-execed `capsh` starts from the default shell again
+      continue;
+    }
+    if (!word.startsWith('--')) return null; // `-h` prints help; the rest refuse
+    const eq = word.indexOf('=');
+    const name = eq === -1 ? word.slice(2) : word.slice(2, eq);
+    if (name === 'help' || name === 'license') return null; // print and exit
+    if (name === 'mode') continue; // bare or `--mode=<xxx>`, either continues
+    if (valued.has(name)) {
+      if (eq === -1) return null; // the value only comes after `=`
+      if (name === 'shell') {
+        shell = word.slice(eq + 1);
+        // `execve` is given the value as-is, so a relative or empty one runs nothing.
+        if (!/^\/\S+/.test(shell) || shell.endsWith('/')) return null;
+      }
+      continue;
+    }
+    if (plain.has(name) && eq === -1) continue;
+    return null;
+  }
+}
+
+/**
+ * The command the program `capsh` hands `rest` to runs: a `--shell=` program other than
+ * a shell receives `rest` as its own arguments, while bash (the default, or named) and
+ * `sh` run only the string after their `-c`, a plain word being a script file to them.
+ *
+ * @param {string | null} shell the `--shell=` value, or null for the default bash
+ * @param {string} rest the words after `capsh`'s `--` or `-+`
+ * @returns {string | null}
+ */
+function capshShellCommand(shell, rest) {
+  if (rest === '') return null;
+  const program = shell === null ? 'bash' : shell.slice(shell.lastIndexOf('/') + 1);
+  if (program !== 'bash' && program !== 'sh' && program !== 'dash') {
+    return `${program} ${rest}`;
+  }
+  let words = rest;
+  const take = () => {
+    const word = words.match(/^(?:"[^"]*"|'[^']*'|\S+)(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    words = words.slice(word[0].length);
+    return taken;
+  };
+  for (;;) {
+    const word = take();
+    if (word === null) return null; // an interactive shell, running nothing named
+    if (word.startsWith('--')) {
+      if (program !== 'bash') return null;
+      if (['--login', '--norc', '--noprofile', '--posix', '--restricted', '--verbose',
+        '--debugger', '--dump-po-strings', '--dump-strings'].includes(word)) continue;
+      if (word === '--init-file' || word === '--rcfile') {
+        if (take() === null) return null;
+        continue;
+      }
+      return null; // `--help`/`--version` print and exit; the rest refuse
+    }
+    if (/^[-+][oO]$/.test(word)) {
+      if (take() === null) return null; // the option's name is the next word
+      continue;
+    }
+    if (/^[-+][oO]\S+$/.test(word)) continue;
+    if (!/^[-+][A-Za-z]+$/.test(word)) return null; // a script file, or `--` then one
+    const cluster = word.slice(1);
+    if (!/^[abefhkmnptuvxBCEHPTlirsc]+$/.test(cluster)) return null;
+    if (!cluster.includes('c')) continue;
+    const inner = take();
+    if (inner === null) return null;
+    const unquoted = /^'[^']*'$/.test(inner) || /^"[^"]*"$/.test(inner)
+      ? inner.slice(1, -1)
+      : inner;
+    return unquoted === '' ? null : unquoted;
+  }
 }
 
 /**
