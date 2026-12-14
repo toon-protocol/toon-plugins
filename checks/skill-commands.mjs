@@ -129,7 +129,16 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `sshpass` is read through to the command it runs: `sshpass [options] command
+ * [...args]`, where at most one password source is given (`-p` password, `-f`
+ * filename or `-d` descriptor, each attached or as the next word, or `-e` with
+ * an optional attached environment-variable name), `-P` takes the prompt attached
+ * or as the next word, `-v` takes no value, and everything from the command on
+ * is its own, flags included; a path to the command names the same command.
+ * Anything sshpass answers without running a named command -- `-h`/`-V`, an
+ * unknown option, a second password source, a value option with no value, a
+ * non-numeric `-d`, and no command at all -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +146,97 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      // A nested `sshpass sshpass ...` names the inner one as its command, so
+      // read through each in turn; variable assignments are the shell's only
+      // before the first.
+      for (let first = true; ; first = false) {
+        const inner = withoutSshpass(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `sshpass` runs, or null when `command`
+ * does not start with a form of it that runs one (see `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutSshpass(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?sshpass\s+/
+    : /^(?:\S+\/)?sshpass\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  // The next word of `rest` and what follows it, or null at the end. A word may be
+  // quoted whole or in part, as a value with a space in it is.
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  let source = false;
+  for (;;) {
+    const word = take();
+    if (word === null) return null;
+    const option = unquote(word);
+    if (option === '-v') continue;
+    // `-e` takes only an attached environment-variable name; the word after a
+    // bare `-e` is already the command.
+    const attached = option.match(/^-([pfdeP])(.+)$/);
+    if (option === '-e' || (attached !== null && attached[1] === 'e')) {
+      if (source) return null;
+      source = true;
+      continue;
+    }
+    if (['-p', '-f', '-d', '-P'].includes(option) || attached !== null) {
+      const kind = attached === null ? option[1] : attached[1];
+      let value = attached === null ? take() : attached[2];
+      if (value === null) return null;
+      value = unquote(value);
+      // A value that is empty or another option, and a `-d` that is not a
+      // descriptor number, name no setting sshpass would apply first.
+      if (value === '' || value.startsWith('-')) return null;
+      if (kind === 'd' && !/^\d+$/.test(value)) return null;
+      if (kind !== 'P') {
+        // sshpass takes at most one alternative password source.
+        if (source) return null;
+        source = true;
+      }
+      continue;
+    }
+    return named(word, rest, unquote);
+  }
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program, an option, an
+ * assignment or a trailing slash names none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name.startsWith('-') || /\s/.test(program)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**

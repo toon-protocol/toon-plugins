@@ -285,6 +285,26 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under sshpass is read, with its flags', () => {
+  const text = [
+    'Run `sshpass -e toon status --relay r`, or `sshpass -p secret toon-client send --amount 5`.',
+    'Or `SSHPASS=x sshpass -f "$HOME/my pass.txt" ./toon version --short`,',
+    'or `sshpass -v -P "Enter passcode:" sshpass -d3 toon-client up --bogus`.',
+    'Not `sshpass -V`, `sshpass -p`, `sshpass -e -f pw.txt toon status`, or `sshpass -- toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
