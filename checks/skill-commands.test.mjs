@@ -285,6 +285,26 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under pnpm dlx is read, with its flags', () => {
+  const text = [
+    'Run `pnpm dlx toon status --relay r`, or `pnpx toon-client send --amount 5`.',
+    'Or `pnpm --package=@toon-protocol/client dlx toon-client up --bogus`,',
+    "or `pnpm --package toon -c dlx 'toon version --short'`, or `FOO=1 pnpm dlx --silent toon@latest version`.",
+    'Not `pnpm dlx --help`, `pnpm install toon`, `pnpm dlx @toon-protocol/client up`, or `pnpm dlx --bogus toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 

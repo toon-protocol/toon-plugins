@@ -129,7 +129,18 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `pnpm dlx` (or its `pnpx` alias) is read through to the package executable it runs:
+ * `pnpm [options] dlx [options] <package>[@version] [arguments...]`, where pnpm's own
+ * options may come before or after `dlx` and everything from the package on is the
+ * executable's own, flags included. With `--package` the word after the options is a
+ * program name (a path to it names the same command), and with `--package` and
+ * `-c`/`--shell-mode` that word is a shell command instead. Without `--package` a
+ * scoped package (`@scope/name`) is left alone, since the binary it provides cannot
+ * be read off the package name. Anything pnpm answers without running a named
+ * executable -- `--help`/`--version`, an unknown option, a value option with no
+ * value, a `pnpm` command that is not `dlx`, and no package at all -- is left as it
+ * is, as is a value on a value-less option, which no skill needs to write.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +148,134 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      // A nested `pnpm dlx pnpm dlx ...` names the inner one as its package, so read
+      // through each in turn; variable assignments are the shell's only before the first.
+      for (let first = true; ; first = false) {
+        const inner = withoutPnpmDlx(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `pnpm dlx`/`pnpx` runs, or null when `command`
+ * does not start with a form of it that runs one (see `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutPnpmDlx(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?(pnpm|pnpx)\s+/
+    : /^(?:\S+\/)?(pnpm|pnpx)\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  // The next word of `rest` and what follows it, or null at the end. A word may be
+  // quoted whole or in part, as an option value is.
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  const flags = new Set(['shell-mode', 'silent']);
+  const values = new Set(['package', 'allow-build']);
+  const flagShorts = new Set(['c', 's']);
+  let seenDlx = head[1] === 'pnpx';
+  let packaged = false;
+  let shellMode = false;
+  // Options and the `dlx` keyword, in either order, then the package or program:
+  // the first word that is neither, which a `--` may introduce once `dlx` is seen.
+  for (;;) {
+    const saved = rest;
+    const word = take();
+    if (word === null) break;
+    if (word === '--') {
+      if (!seenDlx) return null;
+      break;
+    }
+    if (!word.startsWith('-') || word === '-') {
+      if (word === 'dlx' && !seenDlx) {
+        seenDlx = true;
+        continue;
+      }
+      rest = saved;
+      break;
+    }
+    if (word.startsWith('--')) {
+      const eq = word.indexOf('=');
+      const name = eq === -1 ? word.slice(2) : word.slice(2, eq);
+      const value = eq === -1 ? null : word.slice(eq + 1);
+      if (flags.has(name)) {
+        if (value !== null) return null;
+        if (name === 'shell-mode') shellMode = true;
+      } else if (values.has(name)) {
+        const given = value === null ? take() : value;
+        if (given === null || unquote(given) === '') return null;
+        if (name === 'package') packaged = true;
+      } else {
+        return null; // an unknown option, `--help`/`--version` among them
+      }
+      continue;
+    }
+    // Short options bundle (`-cs`); pnpm dlx has no short value option.
+    for (const name of word.slice(1)) {
+      if (!flagShorts.has(name)) return null;
+      if (name === 'c') shellMode = true;
+    }
+  }
+  if (!seenDlx) return null;
+  const program = take();
+  if (program === null) return null;
+  if (shellMode && packaged) {
+    // The word is a shell command, quoted whole or not: what it names first is
+    // the command, and the words after it are that command's own.
+    const inner = unquote(program).trim();
+    if (inner === '') return null;
+    return rest === '' ? inner : `${inner} ${rest}`;
+  }
+  if (packaged) {
+    // The word is a program name here, not a package: an `@` in it is no
+    // version this check can strip, so such a word names nothing it can read.
+    if (unquote(program).includes('@')) return null;
+    return named(program, rest, unquote);
+  }
+
+  const executable = unquote(program);
+  // A scoped package or a path names no binary this check can read off the word.
+  if (executable.includes('/') || executable.startsWith('-') || /\s/.test(executable)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(executable)) return null;
+  const at = executable.indexOf('@');
+  const name = at === -1 ? executable : executable.slice(0, at);
+  if (name === '' || (at !== -1 && executable.slice(at + 1) === '')) return null;
+  return rest === '' ? name : `${name} ${rest}`;
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program or a trailing slash names
+ * none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name === '-' || /\s/.test(program) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**
