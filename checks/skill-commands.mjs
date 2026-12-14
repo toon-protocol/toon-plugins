@@ -129,7 +129,20 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `distrobox enter` is read through to the command it runs in the container:
+ * `distrobox enter [options] [name] (-- | -e | --exec) command [...args]`,
+ * where `-T`/`--no-tty`, `-nw`/`--no-workdir`, `-r`/`--root` and
+ * `-v`/`--verbose` take no value, `-n`/`--name` and `-a`/`--additional-flags`
+ * take a value (attached, after `=`, or as the next word; the flags value may
+ * itself start with `-`), one bare word before the separator names the
+ * container rather than a command, and everything from the command on is its
+ * own, flags included; a path to the command names the same command.
+ * Anything Distrobox answers without running a named command -- `-h`/`--help`,
+ * `-d`/`--dry-run` printing the manager command, another subcommand, no
+ * separator (a login shell), an unknown option, a value option with a
+ * missing, empty or (for `--name`) option-like value, a second bare word, and
+ * no command after the separator -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +150,112 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutDistroboxEnter(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `distrobox enter` runs, or null when
+ * `command` does not start with a form of it that runs one (see
+ * `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutDistroboxEnter(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?distrobox\s+enter\s+/
+    : /^(?:\S+\/)?distrobox\s+enter\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  const valueOk = (value) => {
+    if (value === null) return false;
+    const v = unquote(value);
+    return v !== '' && !v.startsWith('-');
+  };
+
+  let namedContainer = false;
+  for (;;) {
+    const word = take();
+    if (word === null) return null;
+    const option = unquote(word);
+    if (option === '--' || option === '-e' || option === '--exec') {
+      const program = take();
+      if (program === null) return null;
+      return named(program, rest, unquote);
+    }
+    if (['--no-tty', '--no-workdir', '--root', '--verbose'].includes(option)) continue;
+    const valueLong = ['--name', '--additional-flags'];
+    const attached = option.match(/^(--[a-z][a-z-]*)=(.+)$/);
+    if (valueLong.includes(option)) {
+      const v = take();
+      if (option === '--additional-flags'
+        ? v === null || unquote(v) === '' : !valueOk(v)) return null;
+      continue;
+    }
+    if (attached !== null && valueLong.includes(attached[1])) {
+      if (attached[1] === '--additional-flags'
+        ? attached[2] === '' : !valueOk(attached[2])) return null;
+      continue;
+    }
+    if (option === '-nw') continue;
+    if (/^-[A-Za-z]/.test(option)) {
+      const chars = option.slice(1);
+      let ok = true;
+      for (let i = 0; i < chars.length; i += 1) {
+        const c = chars[i];
+        if ('Trv'.includes(c)) continue;
+        if ('na'.includes(c)) {
+          const v = i + 1 < chars.length ? chars.slice(i + 1) : take();
+          if (c === 'a' ? v === null || unquote(v) === '' : !valueOk(v)) ok = false;
+          break;
+        }
+        ok = false;
+        break;
+      }
+      if (!ok) return null;
+      continue;
+    }
+    if (option.startsWith('-') || namedContainer) return null;
+    namedContainer = true;
+  }
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program, an option, an
+ * assignment or a trailing slash names none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name.startsWith('-') || /\s/.test(program)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**
