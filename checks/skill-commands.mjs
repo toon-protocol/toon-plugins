@@ -129,7 +129,18 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `faketime` is read through to the program it runs at a faked time:
+ * `faketime [options] timestamp program [...args]`, where `-m`, `-f`,
+ * `--freeze`, `--exclude-monotonic` and `--disable-shm` take no value,
+ * `-p` and `--date-prog` take a value (attached, after `=`, or as the next
+ * word), the timestamp is the one word after the options (quoted when it
+ * contains spaces, and it may be a signed offset such as `+2y`), and
+ * everything from the program on is its own, flags included; a path to the
+ * program names the same command. Anything faketime answers without
+ * running a named program -- `--help`, `--version`, an unknown option, a
+ * value option with a missing, empty or option-like value, and a timestamp
+ * with no program after it -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +148,106 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutFaketime(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `faketime` runs, or null when
+ * `command` does not start with a form of it that runs one (see
+ * `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutFaketime(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?faketime\s+/
+    : /^(?:\S+\/)?faketime\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  const valueOk = (value) => {
+    if (value === null) return false;
+    const v = unquote(value);
+    return v !== '' && !v.startsWith('-');
+  };
+
+  for (;;) {
+    const word = take();
+    if (word === null) return null;
+    const option = unquote(word);
+    if (/^[+-]\d/.test(option) || !option.startsWith('-')) {
+      if (option === '') return null;
+      const program = take();
+      if (program === null) return null;
+      return named(program, rest, unquote);
+    }
+    if (['--freeze', '--exclude-monotonic', '--disable-shm'].includes(option)) continue;
+    if (option === '--date-prog') {
+      if (!valueOk(take())) return null;
+      continue;
+    }
+    const attached = option.match(/^--date-prog=(.+)$/);
+    if (attached !== null) {
+      if (!valueOk(attached[1])) return null;
+      continue;
+    }
+    if (/^-[A-Za-z]/.test(option)) {
+      const chars = option.slice(1);
+      let ok = true;
+      for (let i = 0; i < chars.length; i += 1) {
+        const c = chars[i];
+        if ('mf'.includes(c)) continue;
+        if (c === 'p') {
+          const v = i + 1 < chars.length ? chars.slice(i + 1).replace(/^=/, '') : take();
+          if (!valueOk(v)) ok = false;
+          break;
+        }
+        ok = false;
+        break;
+      }
+      if (!ok) return null;
+      continue;
+    }
+    return null;
+  }
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program, an option, an
+ * assignment or a trailing slash names none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name.startsWith('-') || /\s/.test(program)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**

@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under faketime is read, with its flags', () => {
+  const text = [
+    "Run `faketime '2008-12-24 08:15:42' toon status --relay r`,",
+    "or `faketime -f '+2y' toon-client send --amount 5`.",
+    "Or `X=1 /usr/bin/faketime --exclude-monotonic 'last Friday 5 pm' /opt/bin/toon version --short`,",
+    "or `faketime '+1d' faketime '+2d' toon-client up --bogus`.",
+    'Not `faketime --help`, `faketime --version`,',
+    "`faketime '2008-12-24'`, `faketime --bogus '2008-12-24' toon status`,",
+    "or `faketime -p toon status`.",
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
