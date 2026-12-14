@@ -285,6 +285,26 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under bundle exec is read, with its flags', () => {
+  const text = [
+    'Run `bundle exec toon status --relay r`, or `bundle exec --gemfile=Gemfile.ci toon-client send --amount 5`.',
+    'Or `bundler _2.6.0_ exec --keep-file-descriptors toon version --short`,',
+    'or `FOO=1 bundle exec ./bin/toon version`, or `bundle exec -- toon-client up --bogus`.',
+    'Not `bundle exec --help`, `bundle install toon`, `bundle exec --bogus toon status`, or `bundle exec --gemfile`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
