@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under flatpak run --command is read, with its flags', () => {
+  const text = [
+    'Run `flatpak run --command=toon org.example.App status --relay r`,',
+    'or `flatpak run --user --branch=stable --command=toon-client org.example.App send --amount 5`.',
+    'Or `X=1 flatpak run -d --command=/app/bin/toon org.example.Sdk version --short`,',
+    'or `flatpak run --command=flatpak org.example.App run --command=toon-client org.example.App up --bogus`.',
+    'Not `flatpak run org.example.App toon status`, `flatpak run --command=toon`,',
+    '`flatpak install org.example.App`, or `flatpak run --bogus --command=toon org.example.App status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 

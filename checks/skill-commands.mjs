@@ -129,7 +129,18 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `flatpak run --command=...` is read through to the command it runs inside
+ * the application: `flatpak run [options] --command=command ref [...args]`,
+ * where `-u`/`--user`, `--system`, `-d`/`--devel` and their kin take no
+ * value, `--arch`, `--branch`, `--cwd`, `--env`, `--filesystem` and their kin
+ * take a value (after `=` or as the next word), the ref names the application
+ * or runtime rather than a command, and everything after it is the command's
+ * own, flags included; a path to the command names the same command. A
+ * `flatpak run` without `--command` runs whatever the application's metadata
+ * names, which this check cannot read, so it -- like `-h`/`--help`, another
+ * subcommand, an unknown option, a value option with no value, and no ref at
+ * all -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +148,103 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutFlatpakRun(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `flatpak run --command=...` runs, or
+ * null when `command` does not start with a form of it that runs one (see
+ * `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutFlatpakRun(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?flatpak\s+run\s+/
+    : /^(?:\S+\/)?flatpak\s+run\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  // The next word of `rest` and what follows it, or null at the end. A word may be
+  // quoted whole or in part, as a value with a space in it is.
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+
+  const noValue = ['--user', '--system', '--verbose', '--ostree-verbose',
+    '--devel', '--clear-env', '--no-session-bus', '--session-bus',
+    '--no-a11y-bus', '--a11y-bus', '--sandbox', '--log-session-bus',
+    '--log-system-bus', '--die-with-parent', '--parent-expose-pids',
+    '--parent-share-pids', '--instance-id-fd', '--file-forwarding'];
+  const value = ['--installation', '--arch', '--cwd', '--branch', '--runtime',
+    '--runtime-version', '--share', '--unshare', '--share-if', '--socket',
+    '--nosocket', '--socket-if', '--device', '--nodevice', '--device-if',
+    '--allow', '--disallow', '--allow-if', '--filesystem', '--nofilesystem',
+    '--add-policy', '--remove-policy', '--usb', '--nousb', '--env',
+    '--unset-env', '--env-fd', '--own-name', '--talk-name', '--no-talk-name',
+    '--system-own-name', '--system-talk-name', '--system-no-talk-name',
+    '--a11y-own-name', '--persist', '--parent-pid', '--app-path', '--usr-path'];
+  let program = null;
+  for (;;) {
+    const word = take();
+    if (word === null) return null;
+    const option = unquote(word);
+    if (noValue.includes(option) || /^-[uvdp]+$/.test(option)) continue;
+    const attached = option.match(/^--[a-z][a-z0-9-]*=(.*)$/);
+    const name = attached === null ? option : option.slice(0, option.indexOf('='));
+    if (name === '--command' || value.includes(name)) {
+      let given = attached === null ? take() : attached[1];
+      if (given === null) return null;
+      given = unquote(given);
+      // `--app-path=` is documented with an empty value; no other value is.
+      if ((given === '' && name !== '--app-path') || given.startsWith('-')) {
+        return null;
+      }
+      if (name === '--command') program = given;
+      continue;
+    }
+    // The first word that is not an option is the ref; without a `--command`
+    // the application's own command runs, which names nothing here.
+    if (program === null) return null;
+    if (option.startsWith('-') || /\s/.test(option)
+      || /^[A-Za-z_][A-Za-z0-9_]*=/.test(option)) return null;
+    return named(program, rest, unquote);
+  }
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program, an option, an
+ * assignment or a trailing slash names none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name.startsWith('-') || /\s/.test(program)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**
