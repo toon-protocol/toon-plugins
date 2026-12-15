@@ -300,7 +300,7 @@ function commandPath(rest) {
  */
 export function lowestVersion(skill, rangeKey) {
   const frontmatter = skill.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? '';
-  const line = frontmatter.split('\n').find((l) => l.startsWith(`${rangeKey}:`));
+  const line = frontmatter.split('\n').find((l) => l.replace(/\//g, '-').startsWith(`${rangeKey.replace(/\//g, '-')}:`));
   if (line === undefined) throw new Error(`The skill's frontmatter has no \`${rangeKey}\` key.`);
   const range = line.slice(rangeKey.length + 1).trim().replace(/^["']|["']$/g, '');
   const bound = range.match(/>=\s*(\d+)(?:\.(\d+))?(?:\.(\d+))?/);
