@@ -130,6 +130,14 @@ function withoutComment(line) {
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
  * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * A leading `flyctl ssh console -C` is read through to the command
+ * string it runs on a machine: `flyctl ssh console [flags] -C 'command
+ * [...args]'`, where everything in the string is the command's own,
+ * flags included, and a path to the command names the same command.
+ * Anything flyctl answers without running a named command -- another
+ * subcommand, `--help`, an interactive console with no `-C`, an unknown
+ * flag, and a value flag with a missing or flag-like value -- is left
+ * as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +145,155 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutFlyctlSshConsole(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `flyctl ssh console -C` runs, or null when
+ * `command` does not start with a form of it that runs one (see
+ * `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutFlyctlSshConsole(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?(?:flyctl|fly)\s+/
+    : /^(?:\S+\/)?(?:flyctl|fly)\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  const valueOk = (value) => {
+    if (value === null) return false;
+    const v = unquote(value);
+    return v !== '' && !v.startsWith('-');
+  };
+  // Consume one flag word; false when it is not a flag this reader knows. A value
+  // flag takes its value attached (`--app=relay`, `-arelay`) or as the next word.
+  const flag = (option, bools, values, shortBools, shortValues) => {
+    if (bools.includes(option)) return true;
+    if (values.includes(option)) return valueOk(take());
+    const attached = option.match(/^(--[a-zA-Z][a-zA-Z0-9-]*)=(.+)$/);
+    if (attached !== null) return values.includes(attached[1]);
+    const short = option.match(/^-([A-Za-z][\s\S]*)$/);
+    if (short === null) return false;
+    const chars = short[1];
+    for (let i = 0; i < chars.length; i += 1) {
+      const letter = `-${chars[i]}`;
+      if (shortBools.includes(letter)) continue;
+      if (shortValues.includes(letter)) {
+        const restChars = chars.slice(i + 1).replace(/^=/, '');
+        return restChars !== '' || valueOk(take());
+      }
+      return false;
+    }
+    return true;
+  };
+
+  // The command named by one shell-command string, or null.
+  const scripted = (word) => {
+    if (word === null) return null;
+    const text = unquote(word).trim()
+      .replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)+/, '');
+    const split = text.match(/^(\S+)(?:\s+([\s\S]*))?$/);
+    return split === null ? null : named(split[1], split[2] ?? '', unquote);
+  };
+
+  const known = (option) => flag(option, ['--json','--pty','--select','--verbose'],
+      ['--access-token','--app','--config','--org','--user'],
+      ['-j','-s','-v'], ['-a','-c','-o','-t','-u']);
+  // Flags may precede each subcommand; only the full path runs a command.
+  for (const sub of ['ssh', 'console']) {
+    for (;;) {
+      const word = take();
+      if (word === null) return null;
+      const option = unquote(word);
+      if (option === sub) break;
+      if (!known(option)) return null;
+    }
+  }
+  // Flags and the command string, in either order. Without a command
+  // string this opens an interactive session and names no command; a
+  // bare word after an unquoted string is a second positional, which
+  // these forms do not take, so it names none either.
+  let inner = null;
+  let targets = 0;
+  for (;;) {
+    const word = take();
+    if (word === null) break;
+    const option = unquote(word);
+    if (['--command'].includes(option)) {
+      if (inner !== null) return null;
+      inner = scripted(take());
+      if (inner === null) return null;
+      continue;
+    }
+    const attached = option.match(/^(--command)=([\s\S]+)$/);
+    if (attached !== null) {
+      if (inner !== null) return null;
+      inner = scripted(attached[2]);
+      if (inner === null) return null;
+      continue;
+    }
+    if (option === '-C' || /^-C=?.+/.test(option)) {
+      if (inner !== null) return null;
+      inner = scripted(option === '-C' ? take()
+        : option.slice(2).replace(/^=/, ''));
+      if (inner === null) return null;
+      continue;
+    }
+    if (option === '--') {
+      // Trailing words are the ssh client's own, not a command; they
+      // only follow a command string already named.
+      if (inner === null) return null;
+      break;
+    }
+    if (option.startsWith('-')) {
+      if (!known(option)) return null;
+      continue;
+    }
+    if (option === '' || /\s/.test(option)) return null;
+    targets += 1;
+    if (targets > 0) return null;
+  }
+  return inner !== null && targets === 0 ? inner : null;
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program, an option, an
+ * assignment or a trailing slash names none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name.startsWith('-') || /\s/.test(program)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**
