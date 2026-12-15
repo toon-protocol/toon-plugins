@@ -36,7 +36,7 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { arch, platform, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -473,9 +473,10 @@ function skillFiles(root, plugin) {
     .filter((entry) => entry.isDirectory())
     .flatMap((entry) => {
       const dir = join(skills, entry.name);
-      const references = existsSync(join(root, dir, 'references'))
-        ? readdirSync(join(root, dir, 'references')).map((name) => join(dir, 'references', name))
-        : [];
+      const references =
+        existsSync(join(root, dir, 'references')) && statSync(join(root, dir, 'references')).isDirectory()
+          ? readdirSync(join(root, dir, 'references')).map((name) => join(dir, 'references', name))
+          : [];
       return [join(dir, 'SKILL.md'), ...references].filter((path) => existsSync(join(root, path)));
     })
     .sort();
