@@ -285,6 +285,30 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under gcloud compute ssh --command is read, with its flags', () => {
+  const text = [
+    "Run `gcloud compute ssh relay-1 --zone us-central1-a --command='toon status --relay r'`,",
+    'or `gcloud --project relay compute ssh root@relay-1 --command "toon-client send --amount 5"`.',
+    "Or `X=1 /usr/bin/gcloud compute ssh relay-1 --tunnel-through-iap --command '/opt/bin/toon version --short'`,",
+    'or `gcloud compute ssh relay-1 --command "gcloud compute ssh relay-2 --command \'toon-client up --bogus\'"`.',
+    'Not `gcloud compute ssh relay-1 --zone us-central1-a`, `gcloud compute instances list`,',
+    "`gcloud compute ssh --command 'toon status'`,",
+    "`gcloud compute ssh relay-1 --bogus --command 'toon status'`,",
+    "or `gcloud compute ssh relay-1 relay-2 --command 'toon status'`.",
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
