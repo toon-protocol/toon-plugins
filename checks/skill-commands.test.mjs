@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under docker exec is read, with its flags', () => {
+  const text = [
+    'Run `docker exec relay toon status --relay r`,',
+    'or `docker exec -it relay toon-client send --amount 5`.',
+    'Or `X=1 /usr/bin/docker --context prod exec --env A=1 -u root relay /opt/bin/toon version --short`,',
+    'or `docker exec relay docker exec other toon-client up --bogus`.',
+    'Not `docker exec --help`, `docker ps`, `docker exec relay`,',
+    '`docker exec --bogus relay toon status`, or `docker exec --env -- relay toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
