@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under mina run is read, with its flags', () => {
+  const text = [
+    "Run `mina production 'run[toon status --relay r]'`,",
+    'or `mina --verbose "run[toon-client send --amount 5]"`.',
+    "Or `X=1 /usr/bin/mina production 'run[/opt/bin/toon version --short]'`,",
+    'or `mina production \'run[mina staging "run[toon-client up --bogus]"]\'`.',
+    'Not `mina production deploy`, `mina production --help`,',
+    "`mina production extra 'run[toon status]'`,",
+    "or `mina production --bogus 'run[toon status]'`.",
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
