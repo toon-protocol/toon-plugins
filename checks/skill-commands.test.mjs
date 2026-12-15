@@ -183,6 +183,26 @@ test('a subcommand whose --help exits 0 but shows only its parent\'s help fails'
   ]);
 });
 
+test("a flag its parent command's help names passes on the subcommand", async () => {
+  const root = repo({
+    'plugins/toon-client/skills/sending-with-toon-client/SKILL.md': sendingWithToonClient(
+      'Run `toon-client channel open --deposit 5`.',
+    ),
+  });
+  const help = {
+    '': 'Usage: toon-client <command>\n\nCommands:\n  channel\n',
+    channel: 'Usage: toon-client channel <COMMAND>\n\nCommands:\n  open\n\nOptions:\n  --deposit <amount>\n',
+    'channel open': 'Usage: toon-client channel open [OPTIONS]\n',
+  };
+  const runHelp = async (_binary, _version, path) => ({
+    exitCode: 0,
+    stdout: help[path.join(' ')] ?? help[path.slice(0, -1).join(' ')],
+    stderr: '',
+  });
+
+  assert.deepEqual(await checkRepo(root, runHelp), []);
+});
+
 test('a plain word after a command that lists no subcommands is its argument, not a command', async () => {
   const root = repo({
     'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md': sendingWithToonCli('Run `toon add echo --yes`.'),

@@ -422,10 +422,17 @@ async function checkCommands(binary, version, named, flags, runHelp) {
   for (const { path, command, flag } of flags) {
     const line = commandLine(command);
     if (reported.has(line)) continue;
-    if (namesWord((await helpFor(command)).stdout, flag)) continue;
-    if (command.length > 0 && namesWord((await helpFor([])).stdout, flag)) continue;
+    let named = false;
+    for (let i = command.length; i >= 0 && !named; i--) {
+      named = namesWord((await helpFor(command.slice(0, i))).stdout, flag);
+    }
+    if (named) continue;
     const consulted =
-      command.length > 0 ? `neither \`${line} --help\` nor \`${binary} --help\` names it` : `\`${binary} --help\` does not name it`;
+      command.length > 1
+        ? `neither \`${line} --help\`, its parent commands' help nor \`${binary} --help\` names it`
+        : command.length > 0
+          ? `neither \`${line} --help\` nor \`${binary} --help\` names it`
+          : `\`${binary} --help\` does not name it`;
     problems.push(`${path}: \`${line} ${flag}\` is not a flag of ${binary} ${version} (${consulted})`);
   }
   return problems;
