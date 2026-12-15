@@ -302,6 +302,12 @@ test('a double-backtick span is one span, and a flag before a full stop or comma
   ]);
 });
 
+test('a backslash followed by trailing spaces does not continue the command', () => {
+  const text = ['```', 'toon send --ok \\   ', 'toon bogus --bogus', '```'].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['bogus']]);
+});
+
 test('a flag on a line continued with a backslash is the command\'s', () => {
   const text = ['```sh', 'toon send <to> \\', '  --max-fee 3 \\', '  --relay r', '```'].join('\n');
 

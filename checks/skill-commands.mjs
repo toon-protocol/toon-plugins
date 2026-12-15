@@ -175,8 +175,8 @@ function joinContinuations(text) {
   let pending = null;
   for (const line of text.split('\n')) {
     const joined = pending === null ? line : `${pending} ${line.trimStart()}`;
-    if (/\\\s*$/.test(joined)) {
-      pending = joined.replace(/\s*\\\s*$/, '');
+    if (/\\\r?$/.test(joined)) {
+      pending = joined.replace(/\s*\\\r?$/, '');
     } else {
       lines.push(joined);
       pending = null;
