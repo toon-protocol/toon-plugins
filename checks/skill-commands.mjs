@@ -130,6 +130,13 @@ function withoutComment(line) {
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
  * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * A leading `composer exec` is read through to the vendor binary it runs:
+ * `composer exec [options] [--] binary [...args]`, where options after the
+ * binary are composer's own until a `--` (which is stripped) and everything
+ * else from the binary on is its own, flags included; a path to the binary
+ * names the same command. Anything composer answers without running a named
+ * binary -- another subcommand, `--list`, `--help`, an unknown flag, a value
+ * flag with a missing or flag-like value, and no binary -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +144,136 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutComposerExec(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `composer exec` runs, or null when
+ * `command` does not start with a form of it that runs one (see
+ * `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutComposerExec(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?composer\s+/
+    : /^(?:\S+\/)?composer\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  const valueOk = (value) => {
+    if (value === null) return false;
+    const v = unquote(value);
+    return v !== '' && !v.startsWith('-');
+  };
+  // Consume one flag word; false when it is not a flag this reader knows. A value
+  // flag takes its value attached (`--app=relay`, `-arelay`) or as the next word.
+  const flag = (option, bools, values, shortBools, shortValues) => {
+    if (bools.includes(option)) return true;
+    if (values.includes(option)) return valueOk(take());
+    const attached = option.match(/^(--[a-zA-Z][a-zA-Z0-9-]*)=(.+)$/);
+    if (attached !== null) return values.includes(attached[1]);
+    const short = option.match(/^-([A-Za-z][\s\S]*)$/);
+    if (short === null) return false;
+    const chars = short[1];
+    for (let i = 0; i < chars.length; i += 1) {
+      const letter = `-${chars[i]}`;
+      if (shortBools.includes(letter)) continue;
+      if (shortValues.includes(letter)) {
+        const restChars = chars.slice(i + 1).replace(/^=/, '');
+        return restChars !== '' || valueOk(take());
+      }
+      return false;
+    }
+    return true;
+  };
+
+  const bools = ['--ansi', '--no-ansi', '--no-interaction', '--no-plugins',
+    '--no-scripts', '--profile', '--quiet', '--verbose'];
+  const values = ['--working-dir'];
+  const known = (option) => flag(option, bools, values, ['-n', '-q', '-v'], ['-d']);
+  // Global flags may precede `exec`; only `exec` runs a binary here, and
+  // `--list`/`-l` lists the binaries instead of running one.
+  for (;;) {
+    const word = take();
+    if (word === null) return null;
+    const option = unquote(word);
+    if (option === 'exec') break;
+    if (!known(option)) return null;
+  }
+  let binary = null;
+  for (;;) {
+    const word = take();
+    if (word === null) return null;
+    const option = unquote(word);
+    if (option === '--list' || option === '-l') return null;
+    if (option === '--') { binary = take(); break; }
+    if (option.startsWith('-')) {
+      if (!known(option)) return null;
+      continue;
+    }
+    binary = word;
+    break;
+  }
+  if (binary === null) return null;
+  // Options after the binary are composer's own until a `--`, which is
+  // stripped; everything after it, and every positional word before it, is
+  // the binary's. An option composer does not know is left alone.
+  const args = [];
+  for (;;) {
+    const word = take();
+    if (word === null) break;
+    const option = unquote(word);
+    if (option === '--') {
+      if (rest !== '') args.push(rest);
+      break;
+    }
+    if (option === '--list' || option === '-l') return null;
+    if (option.startsWith('-')) {
+      if (!known(option)) return null;
+      continue;
+    }
+    args.push(word);
+  }
+  return named(binary, args.join(' '), unquote);
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program, an option, an
+ * assignment or a trailing slash names none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name.startsWith('-') || /\s/.test(program)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**
