@@ -285,6 +285,30 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under aws ssm send-command is read, with its flags', () => {
+  const text = [
+    "Run `aws ssm send-command --instance-ids i-0123456789abcdef0 --document-name AWS-RunShellScript --parameters commands='toon status --relay r'`,",
+    "or `aws --profile prod ssm send-command --targets Key=instanceids,Values=i-1 --document-name AWS-RunShellScript --parameters 'commands=toon-client send --amount 5' --region eu-west-1`.",
+    "Or `X=1 /usr/bin/aws ssm send-command --instance-ids=i-1 --document-name=AWS-RunShellScript --parameters commands='/opt/bin/toon version --short'`,",
+    'or `aws ssm send-command --instance-ids i-1 --document-name AWS-RunShellScript --parameters commands=\'aws ssm send-command --instance-ids i-2 --document-name AWS-RunShellScript --parameters commands="toon-client up --bogus"\'`.',
+    'Not `aws ssm send-command --instance-ids i-1 --document-name AWS-RunShellScript`, `aws ssm list-commands`,',
+    "`aws ssm send-command --instance-ids i-1 --document-name AWS-RunPowerShellScript --parameters commands='toon status'`,",
+    '`aws ssm send-command --document-name AWS-RunShellScript --parameters commands=\'toon status\'`,',
+    'or `aws ssm send-command --instance-ids i-1 --document-name AWS-RunShellScript --bogus --parameters commands=\'toon status\'`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
