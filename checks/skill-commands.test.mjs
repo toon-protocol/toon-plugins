@@ -285,6 +285,30 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under mussh is read, with its flags', () => {
+  const text = [
+    "Run `mussh -h relay-1 relay-2 -c 'toon status --relay r'`,",
+    'or `mussh -H hosts.txt -l deploy -c "toon-client send --amount 5"`.',
+    "Or `X=1 /usr/bin/mussh -h relay-1 -c '/opt/bin/toon version --short'`,",
+    'or `mussh -h relay-1 -c "mussh -h db-1 -c \'toon-client up --bogus\'"`.',
+    'Not `mussh -h relay-1 relay-2`, `mussh -c \'toon status\'`,',
+    '`mussh -h relay-1 -C script.sh`,',
+    "`mussh -h relay-1 -c 'toon status' extra`,",
+    "or `mussh -h relay-1 --bogus -c 'toon status'`.",
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
