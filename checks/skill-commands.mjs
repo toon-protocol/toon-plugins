@@ -130,6 +130,15 @@ function withoutComment(line) {
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
  * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * A leading `boundary connect ssh -remote-command` is read through
+ * to the command string it runs on the host: `boundary connect ssh
+ * [flags] -remote-command 'command [...args]' [-- ssh args]`, where
+ * everything in the string is the command's own, flags included, and
+ * a path to the command names the same command. Anything Boundary
+ * answers without running a named command -- another subcommand,
+ * `-h`, an interactive session with no `-remote-command`, no target,
+ * a non-ssh `-style`, an unknown flag, and a value flag with a
+ * missing or flag-like value -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +146,140 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutBoundaryConnectSsh(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `boundary connect ssh
+ * -remote-command` runs, or null when `command` does not start with a
+ * form of it that runs one (see `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutBoundaryConnectSsh(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?boundary\s+/
+    : /^(?:\S+\/)?boundary\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  const valueOk = (value) => {
+    if (value === null) return false;
+    const v = unquote(value);
+    return v !== '' && !v.startsWith('-');
+  };
+  // Consume one flag word; false when it is not a flag this reader knows. A value
+  // flag takes its value attached (`--app=relay`, `-arelay`) or as the next word.
+  const flag = (option, bools, values, shortBools, shortValues) => {
+    if (bools.includes(option)) return true;
+    if (values.includes(option)) return valueOk(take());
+    const attached = option.match(/^(--[a-zA-Z][a-zA-Z0-9-]*)=(.+)$/);
+    if (attached !== null) return values.includes(attached[1]);
+    const short = option.match(/^-([A-Za-z][\s\S]*)$/);
+    if (short === null) return false;
+    const chars = short[1];
+    for (let i = 0; i < chars.length; i += 1) {
+      const letter = `-${chars[i]}`;
+      if (shortBools.includes(letter)) continue;
+      if (shortValues.includes(letter)) {
+        const restChars = chars.slice(i + 1).replace(/^=/, '');
+        return restChars !== '' || valueOk(take());
+      }
+      return false;
+    }
+    return true;
+  };
+
+  // The command named by one shell-command string, or null.
+  const scripted = (word) => {
+    if (word === null) return null;
+    const text = unquote(word).trim()
+      .replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)+/, '');
+    const split = text.match(/^(\S+)(?:\s+([\s\S]*))?$/);
+    return split === null ? null : named(split[1], split[2] ?? '', unquote);
+  };
+
+  // Only the `connect ssh` helper runs a remote command here.
+  for (const sub of ['connect', 'ssh']) {
+    const word = take();
+    if (word === null || unquote(word) !== sub) return null;
+  }
+  // Boundary flags take a single dash (a double dash is accepted too);
+  // a value flag takes its value attached (`-target-id=ttcp_1`) or as
+  // the next word. `-exec` and a non-ssh `-style` change the client,
+  // so those forms are left alone.
+  const values = ['-addr', '-authz-token', '-ca-cert', '-ca-path',
+    '-client-cert', '-client-key', '-host-id', '-inactive-timeout',
+    '-listen-addr', '-listen-port', '-target-id', '-target-name',
+    '-target-scope-id', '-target-scope-name', '-tls-server-name',
+    '-username'];
+  const targets = ['-target-id', '-target-name', '-authz-token'];
+  let inner = null;
+  let target = false;
+  for (;;) {
+    const word = take();
+    if (word === null) break;
+    const option = unquote(word);
+    // Anything after `--` is the ssh client's own, not Boundary's.
+    if (option === '--') break;
+    const attached = option.match(/^(-{1,2}[a-z][a-z0-9-]*)=([\s\S]+)$/);
+    const name = (attached === null ? option : attached[1]).replace(/^--/, '-');
+    if (name === '-remote-command') {
+      if (inner !== null) return null;
+      inner = scripted(attached === null ? take() : attached[2]);
+      if (inner === null) return null;
+      continue;
+    }
+    if (name === '-style') {
+      const style = attached === null ? take() : attached[2];
+      if (style === null || unquote(style) !== 'ssh') return null;
+      continue;
+    }
+    if (name === '-tls-insecure' && attached === null) continue;
+    if (!values.includes(name)) return null;
+    const value = attached === null ? take() : attached[2];
+    if (!valueOk(value)) return null;
+    if (targets.includes(name)) target = true;
+  }
+  return inner !== null && target ? inner : null;
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program, an option, an
+ * assignment or a trailing slash names none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name.startsWith('-') || /\s/.test(program)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**
