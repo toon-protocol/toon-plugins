@@ -285,6 +285,30 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command a shell runs from its -c string is read too, with its flags', () => {
+  const text = [
+    'Run `sh -c "toon send g.toon.relay --amount 5"` or `bash -c \'echo toon send\'`.',
+    '',
+    '```bash',
+    "bash -c 'toon send g.toon.relay --bogus-flag'",
+    "zsh -lc 'toon-client send g.toon.relay --json'",
+    "/bin/bash -e -c 'toon event publish --kind 1' bash",
+    "bash -c \"bash -c 'toon version --short'\"",
+    'bash script.sh toon send',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['send'], ['event', 'publish'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['send'], flag: '--bogus-flag' },
+    { command: ['event', 'publish'], flag: '--kind' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [{ command: ['send'], flag: '--json' }]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 

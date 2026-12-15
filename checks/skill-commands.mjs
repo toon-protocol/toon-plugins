@@ -129,7 +129,9 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A command
+ * a shell runs from its `-c` string (`bash -c 'toon send ...'`) is read as that string: the
+ * shell runs it, so its command and flags are the skill's to check.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +139,25 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''))
+    .map(unwrapShellDashC);
+}
+
+/**
+ * The string a shell runs for `command`, when `command` is a shell's `-c` invocation of a
+ * quoted string (`sh -c "..."`, `bash -lc '...'`, `/bin/zsh -e -c '...' name`); `command`
+ * itself otherwise. Unwraps a nested `-c` too.
+ *
+ * @param {string} command
+ */
+function unwrapShellDashC(command) {
+  const dashC =
+    /^(?:[^\s]*\/)?(?:ash|bash|csh|dash|fish|ksh|sh|tcsh|zsh)\s+(?:(?:-\w+|--[\w-]+)\s+)*?-\w*c\w*\s+(['"])([\s\S]*?)\1(?:\s+[\s\S]*)?$/;
+  let unwrapped = command;
+  for (let match = unwrapped.match(dashC); match !== null; match = unwrapped.match(dashC)) {
+    unwrapped = match[2].trimStart();
+  }
+  return unwrapped;
 }
 
 /**
