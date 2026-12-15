@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under cap deploy:invoke is read, with its flags', () => {
+  const text = [
+    "Run `cap production 'deploy:invoke[toon status --relay r]'`,",
+    'or `cap staging --trace "deploy:invoke[toon-client send --amount 5]"`.',
+    "Or `X=1 /usr/bin/cap production 'deploy:invoke[/opt/bin/toon version --short]'`,",
+    'or `cap production \'deploy:invoke[cap staging "deploy:invoke[toon-client up --bogus]"]\'`.',
+    'Not `cap production deploy`, `cap production --help`,',
+    "`cap 'deploy:invoke[toon status]'`, `cap production extra 'deploy:invoke[toon status]'`,",
+    "or `cap production --bogus 'deploy:invoke[toon status]'`.",
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
