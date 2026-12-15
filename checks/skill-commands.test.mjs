@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under su-exec is read, with its flags', () => {
+  const text = [
+    'Run `su-exec app toon status --relay r`,',
+    'or `su-exec app:staff toon-client send --amount 5`.',
+    'Or `X=1 /sbin/su-exec 1000:1000 /opt/bin/toon version --short`,',
+    "or `su-exec app 'su-exec app toon-client up --bogus'`.",
+    'Not `su-exec --help toon status`, `su-exec app`,',
+    '`su-exec --bogus app toon status`,',
+    'or `su-exec app -f`.'
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
