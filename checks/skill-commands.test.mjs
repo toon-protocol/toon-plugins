@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under salt cmd.run is read, with its flags', () => {
+  const text = [
+    "Run `salt 'relay*' cmd.run 'toon status --relay r'`,",
+    "or `salt -t 30 'web*' cmd.run 'toon-client send --amount 5' cwd=/srv`.",
+    "Or `X=1 /usr/bin/salt relay-1 cmd.run '/opt/bin/toon version --short'`,",
+    'or `salt \'relay*\' cmd.run "salt \'db*\' cmd.run \'toon-client up --bogus\'"`.',
+    'Not `salt \'relay*\' test.ping`, `salt cmd.run \'toon status\'`,',
+    "`salt 'relay*' extra cmd.run 'toon status'`,",
+    "or `salt 'relay*' --bogus cmd.run 'toon status'`.",
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
