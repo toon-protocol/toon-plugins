@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under bolt command run is read, with its flags', () => {
+  const text = [
+    "Run `bolt command run 'toon status --relay r' --targets relay-1,relay-2`,",
+    "or `bolt command run 'toon-client send --amount 5' -t relays --user deploy`.",
+    "Or `X=1 /usr/bin/bolt command run '/opt/bin/toon version --short' -t relays`,",
+    'or `bolt command run "bolt command run \'toon-client up --bogus\' -t db-1" -t relays`.',
+    "Not `bolt command run 'toon status'`, `bolt command run @cmd.sh -t relays`,",
+    "`bolt command run 'toon status' extra -t relays`,",
+    "or `bolt command run --bogus 'toon status' -t relays`.",
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
