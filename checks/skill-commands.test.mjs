@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under nix shell -c is read, with its flags', () => {
+  const text = [
+    'Run `nix shell nixpkgs#hello -c toon status --relay r`,',
+    'or `nix shell --impure nixpkgs#jq --command toon-client send --amount 5`.',
+    'Or `X=1 /usr/bin/nix --option experimental-features nix-command shell --keep HOME -ic /opt/bin/toon version --short`,',
+    'or `nix shell -c nix shell -c toon-client up --bogus`.',
+    'Not `nix shell --help`, `nix build`, `nix shell`, `nix shell nixpkgs#hello`,',
+    '`nix shell --bogus -c toon status`, or `nix shell --keep -- -c toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
