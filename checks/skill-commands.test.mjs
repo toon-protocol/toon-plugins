@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under stack exec is read, with its flags', () => {
+  const text = [
+    'Run `stack exec -- toon status --relay r`,',
+    'or `stack exec --package stm --no-ghc-package-path -- toon-client send --amount 5`.',
+    'Or `X=1 /usr/bin/stack --resolver=lts-22 exec -- /opt/bin/toon version --short`,',
+    'or `stack exec -- stack exec -- toon-client up --bogus`.',
+    'Not `stack exec --help`, `stack build`, `stack exec`,',
+    '`stack exec --bogus -- toon status`, or `stack exec --package -- toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
