@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under gem exec is read, with its flags', () => {
+  const text = [
+    'Run `gem exec toon status --relay r`,',
+    'or `gem exec --gem toon-gem --version 1.0 -- toon-client send --amount 5`.',
+    'Or `X=1 /usr/bin/gem exec -g toon-gem -v 1.0 /opt/bin/toon version --short`,',
+    'or `gem exec gem exec toon-client up --bogus`.',
+    'Not `gem exec --help`, `gem install toon`, `gem exec`,',
+    '`gem exec --bogus toon status`, or `gem exec --gem -- toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
