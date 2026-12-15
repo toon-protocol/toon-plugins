@@ -129,7 +129,17 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `nvm exec` is read through to the command it runs under the chosen
+ * Node version: `nvm exec [--silent] [--lts[=name]] [version] [--]
+ * command [...args]`, where `--silent` takes no value, `--lts` takes
+ * an optional value after `=`, one bare version word (`18`, `v20.1`,
+ * `lts/*`, `node`, `default`, `system`) before the command names the
+ * version rather than a command, and everything from the command on
+ * is its own, flags included; a path to the command names the same
+ * command. Anything nvm answers without running a named command --
+ * `-h`/`--help`, another subcommand, an unknown option, a version
+ * with no command after it, and no command at all -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +147,101 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutNvm(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `nvm exec` runs, or null when
+ * `command` does not start with a form of it that runs one (see
+ * `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutNvm(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?nvm\s+exec\s+/
+    : /^(?:\S+\/)?nvm\s+exec\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  const valueOk = (value) => {
+    if (value === null) return false;
+    const v = unquote(value);
+    return v !== '' && !v.startsWith('-');
+  };
+  let versionSeen = false;
+  for (;;) {
+    const word = take();
+    if (word === null) return null;
+    const option = unquote(word);
+    if (option === '--') {
+      const program = take();
+      if (program === null) return null;
+      return named(program, rest, unquote);
+    }
+    if (["--silent"].includes(option)) continue;
+    if (option === '--lts' || /^--lts=[A-Za-z][A-Za-z0-9_-]*$/.test(option)) {
+      versionSeen = true;
+      continue;
+    }
+    const valueLong = [];
+    const attached = option.match(/^(--[a-z][a-z-]*)=(.+)$/);
+    if (valueLong.includes(option)) {
+      if (!valueOk(take())) return null;
+      versionSeen = true;
+      continue;
+    }
+    if (attached !== null && valueLong.includes(attached[1])) {
+      if (!valueOk(attached[2])) return null;
+      versionSeen = true;
+      continue;
+    }
+    if (option.startsWith('-')) return null;
+    if (!versionSeen
+      && /^(?:v?\d+(?:\.\d+){0,2}|lts\/\*|node|default|system)$/.test(option)) {
+      versionSeen = true;
+      continue;
+    }
+    return named(word, rest, unquote);
+  }
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program, an option, an
+ * assignment or a trailing slash names none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name.startsWith('-') || /\s/.test(program)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**

@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under nvm exec is read, with its flags', () => {
+  const text = [
+    'Run `nvm exec toon status --relay r`,',
+    'or `nvm exec 20 -- toon-client send --amount 5`.',
+    'Or `X=1 /usr/bin/nvm exec --silent 18 /opt/bin/toon version --short`,',
+    'or `nvm exec nvm exec toon-client up --bogus`.',
+    'Not `nvm exec --help`, `nvm exec 20`,',
+    '`nvm use 20`, `nvm exec --bogus toon status`,',
+    'or `nvm exec --lts=`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
