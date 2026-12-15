@@ -183,6 +183,22 @@ test('a subcommand whose --help exits 0 but shows only its parent\'s help fails'
   ]);
 });
 
+test('a lowercase skill.md is read, so a command it names is checked', async () => {
+  const root = repo({
+    'plugins/toon-client/skills/sending-with-toon-client/SKILL.md': sendingWithToonClient(
+      'Run `toon-client channel open`.',
+    ),
+    'plugins/toon-client/skills/extra/skill.md': 'Then run `toon-client frobnicate`.',
+  });
+  const { runHelp } = binaries('toon-client@5.0.0 channel open');
+
+  const problems = await checkRepo(root, runHelp);
+
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /extra\/skill\.md/);
+  assert.match(problems[0], /`toon-client frobnicate` is not a command of toon-client 5\.0\.0/);
+});
+
 test('a plain word after a command that lists no subcommands is its argument, not a command', async () => {
   const root = repo({
     'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md': sendingWithToonCli('Run `toon add echo --yes`.'),

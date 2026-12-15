@@ -476,7 +476,9 @@ function skillFiles(root, plugin) {
       const references = existsSync(join(root, dir, 'references'))
         ? readdirSync(join(root, dir, 'references')).map((name) => join(dir, 'references', name))
         : [];
-      return [join(dir, 'SKILL.md'), ...references].filter((path) => existsSync(join(root, path)));
+      return [join(dir, 'SKILL.md'), join(dir, 'skill.md'), ...references].filter(
+        (path, index, all) => existsSync(join(root, path)) && all.indexOf(path) === index,
+      );
     })
     .sort();
 }
