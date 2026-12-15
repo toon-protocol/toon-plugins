@@ -130,6 +130,15 @@ function withoutComment(line) {
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
  * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * A leading `ansible -a` is read through to the command string it
+ * runs on the hosts: `ansible <host-pattern> [flags] [-m
+ * shell|command|raw] -a/--args 'command [...args]'`, where
+ * everything in the string is the command's own, flags included, and
+ * a path to the command names the same command. Anything Ansible
+ * answers without running a named command -- `ansible-playbook`, no
+ * `-a`, a module other than command/shell/raw, no host pattern, a
+ * second positional, an unknown flag, and a value flag with a
+ * missing or flag-like value -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +146,145 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutAnsibleArgs(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `ansible -a` runs, or null when
+ * `command` does not start with a form of it that runs one (see
+ * `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutAnsibleArgs(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?ansible\s+/
+    : /^(?:\S+\/)?ansible\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  const valueOk = (value) => {
+    if (value === null) return false;
+    const v = unquote(value);
+    return v !== '' && !v.startsWith('-');
+  };
+  // Consume one flag word; false when it is not a flag this reader knows. A value
+  // flag takes its value attached (`--app=relay`, `-arelay`) or as the next word.
+  const flag = (option, bools, values, shortBools, shortValues) => {
+    if (bools.includes(option)) return true;
+    if (values.includes(option)) return valueOk(take());
+    const attached = option.match(/^(--[a-zA-Z][a-zA-Z0-9-]*)=(.+)$/);
+    if (attached !== null) return values.includes(attached[1]);
+    const short = option.match(/^-([A-Za-z][\s\S]*)$/);
+    if (short === null) return false;
+    const chars = short[1];
+    for (let i = 0; i < chars.length; i += 1) {
+      const letter = `-${chars[i]}`;
+      if (shortBools.includes(letter)) continue;
+      if (shortValues.includes(letter)) {
+        const restChars = chars.slice(i + 1).replace(/^=/, '');
+        return restChars !== '' || valueOk(take());
+      }
+      return false;
+    }
+    return true;
+  };
+
+  // The command named by one shell-command string, or null.
+  const scripted = (word) => {
+    if (word === null) return null;
+    const text = unquote(word).trim()
+      .replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)+/, '');
+    const split = text.match(/^(\S+)(?:\s+([\s\S]*))?$/);
+    return split === null ? null : named(split[1], split[2] ?? '', unquote);
+  };
+
+  // Only the command/shell/raw modules (the default is command) run the
+  // `-a` string as a command; any other module reads it as its own
+  // arguments, so those forms are left alone.
+  const modules = ['command', 'shell', 'raw', 'ansible.builtin.command',
+    'ansible.builtin.shell', 'ansible.builtin.raw'];
+  const known = (option) => flag(option,
+    ['--ask-become-pass', '--ask-pass', '--become', '--check', '--diff',
+     '--flush-cache', '--list-hosts', '--one-line', '--syntax-check'],
+    ['--become-method', '--become-user', '--connection', '--extra-vars',
+     '--forks', '--inventory', '--limit', '--module-path', '--private-key',
+     '--scp-extra-args', '--sftp-extra-args', '--skip-tags',
+     '--ssh-common-args', '--ssh-extra-args', '--tags', '--timeout',
+     '--tree', '--user', '--vault-password-file'],
+    ['-b', '-C', '-D', '-k', '-K', '-o', '-v'],
+    ['-B', '-c', '-e', '-f', '-i', '-l', '-M', '-P', '-t', '-T', '-u']);
+  let inner = null;
+  let hosts = 0;
+  for (;;) {
+    const word = take();
+    if (word === null) break;
+    const option = unquote(word);
+    const attached = option.match(/^(--args|--module-name|--module)=([\s\S]+)$/);
+    const name = attached === null ? option : attached[1];
+    if (name === '-a' || name === '--args' || /^-a[\s\S]+$/.test(option)) {
+      if (inner !== null) return null;
+      inner = scripted(attached !== null ? attached[2]
+        : name === '-a' || name === '--args' ? take()
+        : option.slice(2).replace(/^=/, ''));
+      if (inner === null) return null;
+      continue;
+    }
+    if (name === '-m' || name === '--module-name' || name === '--module'
+        || /^-m[\s\S]+$/.test(option)) {
+      const value = attached !== null ? attached[2]
+        : name === '-m' || name === '--module-name' || name === '--module' ? take()
+        : option.slice(2).replace(/^=/, '');
+      if (value === null || !modules.includes(unquote(value))) return null;
+      continue;
+    }
+    if (option.startsWith('-')) {
+      if (!known(option)) return null;
+      continue;
+    }
+    if (option === '' || /\s/.test(option)) return null;
+    hosts += 1;
+    if (hosts > 1) return null;
+  }
+  return inner !== null && hosts === 1 ? inner : null;
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program, an option, an
+ * assignment or a trailing slash names none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name.startsWith('-') || /\s/.test(program)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**

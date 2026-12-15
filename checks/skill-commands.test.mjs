@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under ansible -a is read, with its flags', () => {
+  const text = [
+    "Run `ansible relay -m shell -a 'toon status --relay r'`,",
+    "or `ansible all -i inventory.ini -u deploy --args 'toon-client send --amount 5'`.",
+    "Or `X=1 /usr/bin/ansible relay -m ansible.builtin.command -a '/opt/bin/toon version --short'`,",
+    'or `ansible relay -a "ansible relay2 -m shell -a \'toon-client up --bogus\'"`.',
+    "Not `ansible relay -m shell`, `ansible-playbook site.yml -a 'toon status'`,",
+    "`ansible relay -m copy -a 'toon status'`, `ansible -a 'toon status'`,",
+    "`ansible relay extra -a 'toon status'`, or `ansible relay --bogus -a 'toon status'`.",
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
