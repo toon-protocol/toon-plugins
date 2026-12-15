@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under nomad alloc exec is read, with its flags', () => {
+  const text = [
+    'Run `nomad alloc exec -task relay abc123 toon status --relay r`,',
+    'or `nomad alloc exec -i -t def456 toon-client send --amount 5`.',
+    'Or `X=1 /usr/bin/nomad alloc exec -namespace prod abc123 /opt/bin/toon version --short`,',
+    'or `nomad alloc exec abc123 nomad alloc exec def456 toon-client up --bogus`.',
+    'Not `nomad alloc exec abc123`, `nomad alloc status abc123`,',
+    '`nomad alloc exec --help`, `nomad alloc exec -bogus abc123 toon status`,',
+    'or `nomad alloc exec -task -- toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
