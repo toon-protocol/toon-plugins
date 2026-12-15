@@ -104,9 +104,22 @@ function namedInvocations(text, binary) {
   const prefix = `${binary} `;
   const inCode = [...inlineSpans(outsideCodeBlocks(text)), ...joinContinuations(insideCodeBlocks(text))];
   const prose = joinContinuations(outsideCodeBlocks(text)).map((line) => line.trimStart());
-  return [...inCode.map(withoutComment).flatMap(shellCommands), ...prose]
+  const commands = inCode.map(withoutComment).flatMap(shellCommands).map((command) => withoutPath(command, binary));
+  return [...commands, ...prose]
     .filter((command) => command.startsWith(prefix))
     .map((command) => ownWords(command.slice(prefix.length)));
+}
+
+/**
+ * A command naming the binary by path (`./toon`, `~/bin/toon`, `/usr/local/bin/toon`) as the
+ * bare binary, so a skill that installs it off PATH does not escape the check. Only a whole
+ * final path segment counts: `other/toonish` and `docs/toon-client` (for `toon`) are not it.
+ *
+ * @param {string} command
+ * @param {string} binary
+ */
+function withoutPath(command, binary) {
+  return command.replace(new RegExp(`^\\/?(?:[-\\w.@+~]+\\/)+${binary}(?=\\s)`), binary);
 }
 
 /**
