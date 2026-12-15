@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under kubectl run --command -- is read, with its flags', () => {
+  const text = [
+    'Run `kubectl run relay --image=busybox --command -- toon status --relay r`,',
+    'or `kubectl -n prod run relay --image=ubuntu --restart=Never --command -- toon-client send --amount 5`.',
+    'Or `X=1 /usr/bin/kubectl --context prod run relay --image=busybox --command -- /opt/bin/toon version --short`,',
+    'or `kubectl run relay --image=busybox --command -- kubectl run relay2 --image=busybox --command -- toon-client up --bogus`.',
+    'Not `kubectl run relay --image=busybox -- toon status`, `kubectl get pods`, `kubectl run --help`,',
+    '`kubectl run --image=busybox --command -- toon status`, `kubectl run relay extra --command -- toon status`,',
+    'or `kubectl run relay --bogus --command -- toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
