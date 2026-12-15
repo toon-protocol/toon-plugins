@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under proxychains4 is read, with its flags', () => {
+  const text = [
+        'Run `proxychains4 toon status --relay r`,',
+    'or `proxychains4 -q -f ~/.proxychains.conf toon-client send --amount 5`.',
+    'Or `X=1 /usr/bin/proxychains4 /opt/bin/toon version --short`,',
+    "or `proxychains4 'proxychains4 -q toon-client up --bogus'`.",
+    'Not `proxychains4 -h toon status`, `proxychains4 -q`,',
+    '`proxychains4 --bogus toon status`,',
+    'or `proxychains4 -f`.'
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
