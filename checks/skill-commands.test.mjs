@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under railway run is read, with its flags', () => {
+  const text = [
+    'Run `railway run toon status --relay r`,',
+    'or `railway run -s relay -- toon-client send --amount 5`.',
+    'Or `X=1 /usr/bin/railway run --environment prod --service relay /opt/bin/toon version --short`,',
+    'or `railway run railway run toon-client up --bogus`.',
+    'Not `railway run --help`, `railway status`, `railway run`,',
+    '`railway run --bogus toon status`, or `railway run -s -- toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
