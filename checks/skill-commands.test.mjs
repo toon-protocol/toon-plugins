@@ -148,6 +148,25 @@ test('collects the long flags each named command passes', () => {
   assert.deepEqual(namedFlags(text, 'toon-client'), [{ command: ['send'], flag: '--amount' }]);
 });
 
+test('a flag-shaped word inside a quoted argument is not a flag the command passes', () => {
+  const text = [
+    'Run `toon send --body "gm --frens today" --relay r`.',
+    '```',
+    "toon send --body 'gm --frens today' --relay r",
+    'toon send --body="gm --frens today" --relay r',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--body' },
+    { command: ['send'], flag: '--relay' },
+    { command: ['send'], flag: '--body' },
+    { command: ['send'], flag: '--relay' },
+    { command: ['send'], flag: '--body' },
+    { command: ['send'], flag: '--relay' },
+  ]);
+});
+
 test('a flag the lowest version lacks fails, and a global flag on the binary passes', async () => {
   const root = repo({
     'plugins/toon-client/skills/sending-with-toon-client/SKILL.md': sendingWithToonClient(
