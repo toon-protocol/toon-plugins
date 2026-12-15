@@ -130,6 +130,14 @@ function withoutComment(line) {
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
  * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * A leading `vault ssh` is read through to the command it runs on
+ * the host: `vault [flags] ssh [flags] [username@]host command
+ * [...args]`, where everything from the command on is its own, flags
+ * included, and a path to the command names the same command.
+ * Anything vault answers without running a named command -- another
+ * subcommand, `-help`, no host, an interactive session with no
+ * command, an unknown flag, and a value flag with a missing or
+ * flag-like value -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +145,129 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutVaultSsh(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `vault ssh` runs, or null when
+ * `command` does not start with a form of it that runs one (see
+ * `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutVaultSsh(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?vault\s+/
+    : /^(?:\S+\/)?vault\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  const valueOk = (value) => {
+    if (value === null) return false;
+    const v = unquote(value);
+    return v !== '' && !v.startsWith('-');
+  };
+  // Consume one flag word; false when it is not a flag this reader knows. A value
+  // flag takes its value attached (`--app=relay`, `-arelay`) or as the next word.
+  const flag = (option, bools, values, shortBools, shortValues) => {
+    if (bools.includes(option)) return true;
+    if (values.includes(option)) return valueOk(take());
+    const attached = option.match(/^(--[a-zA-Z][a-zA-Z0-9-]*)=(.+)$/);
+    if (attached !== null) return values.includes(attached[1]);
+    const short = option.match(/^-([A-Za-z][\s\S]*)$/);
+    if (short === null) return false;
+    const chars = short[1];
+    for (let i = 0; i < chars.length; i += 1) {
+      const letter = `-${chars[i]}`;
+      if (shortBools.includes(letter)) continue;
+      if (shortValues.includes(letter)) {
+        const restChars = chars.slice(i + 1).replace(/^=/, '');
+        return restChars !== '' || valueOk(take());
+      }
+      return false;
+    }
+    return true;
+  };
+
+  // Vault's flags take a single dash; a value flag takes its value
+  // attached (`-role=relay`) or as the next word.
+  const known = (option) => {
+    const bools = ['-non-interactive', '-output-curl-string',
+      '-output-policy', '-tls-skip-verify'];
+    const values = ['-address', '-agent-address', '-ca-cert', '-ca-path',
+      '-client-cert', '-client-key', '-default-user',
+      '-host-key-mount-point', '-mode', '-mount', '-namespace',
+      '-private-key-path', '-public-key-path', '-role',
+      '-strict-host-key-checking'];
+    if (bools.includes(option)) return true;
+    if (values.includes(option)) return valueOk(take());
+    const attached = option.match(/^(-[a-z][a-z0-9-]*)=(.+)$/);
+    return attached !== null && values.includes(attached[1]);
+  };
+  // Global flags may precede `ssh`; only `ssh` runs a command here.
+  for (;;) {
+    const word = take();
+    if (word === null) return null;
+    const option = unquote(word);
+    if (option === 'ssh') break;
+    if (!known(option)) return null;
+  }
+  // Flags and one host (`[username@]host`), then the command; without a
+  // command this opens an interactive session and names none.
+  let host = false;
+  for (;;) {
+    const word = take();
+    if (word === null) return null;
+    const option = unquote(word);
+    if (!host && option.startsWith('-')) {
+      if (!known(option)) return null;
+      continue;
+    }
+    if (!host) {
+      if (!/^(?:[A-Za-z0-9._-]+@)?[A-Za-z0-9._-]+$/.test(option)) return null;
+      host = true;
+      continue;
+    }
+    return named(word, rest, unquote);
+  }
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program, an option, an
+ * assignment or a trailing slash names none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name.startsWith('-') || /\s/.test(program)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**

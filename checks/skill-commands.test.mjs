@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under vault ssh is read, with its flags', () => {
+  const text = [
+    'Run `vault ssh -role relay-otp relay.example.com toon status --relay r`,',
+    'or `vault -address https://vault.example.com ssh -mode ca deploy@relay-1 toon-client send --amount 5`.',
+    'Or `X=1 /usr/bin/vault ssh -role=relay-otp relay-1 /opt/bin/toon version --short`,',
+    'or `vault ssh relay-1 vault ssh relay-2 toon-client up --bogus`.',
+    'Not `vault ssh relay-1`, `vault read secret/relay`, `vault ssh -help`,',
+    '`vault ssh -role relay-otp`, or `vault ssh -bogus relay-1 toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
