@@ -254,6 +254,28 @@ test('a shell comment names no command or flag, but a quoted `#` is not one', ()
   assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['send'], ['send'], ['send'], ['send']]);
 });
 
+test('an operator inside quotes is text, so a flag after it is still the command\'s', () => {
+  const text = [
+    '```',
+    'toon send "a|b" --fee 1',
+    "toon send 'c;d' --relay r",
+    'toon send "e && f" --to K',
+    'toon send "g -- h" --amount 5',
+    'echo "$(toon version --short)"',
+    'echo "literal ; toon send g.r --bogus"',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['send'], ['send'], ['send'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--fee' },
+    { command: ['send'], flag: '--relay' },
+    { command: ['send'], flag: '--to' },
+    { command: ['send'], flag: '--amount' },
+    { command: ['version'], flag: '--short' },
+  ]);
+});
+
 test('a second command after a shell operator is read too, with its own flags', () => {
   const text = [
     'Run `toon y --a; toon z --b` or `nak event | toon-client send g.r --json`.',

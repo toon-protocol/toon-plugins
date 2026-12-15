@@ -129,15 +129,55 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. An operator
+ * inside quotes is text the command receives, not one the shell acts on, so it splits nothing:
+ * `toon send "a|b" --fee 1` is one command, and its flag is still its own. A `$(` inside double
+ * quotes does run, so the command inside it is read, and the quote resumes after its `)`.
  *
  * @param {string} line
  * @returns {string[]}
  */
 function shellCommands(line) {
-  return line
-    .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+  const commands = [];
+  const resumedQuotes = [];
+  let start = 0;
+  let quote = null;
+  for (let i = 0; i < line.length; i += 1) {
+    const char = line[i];
+    if (quote === "'") {
+      if (char === "'") quote = null;
+      continue;
+    }
+    if (char === '\\') {
+      i += 1;
+      continue;
+    }
+    if (char === '$' && line[i + 1] === '(') {
+      commands.push(line.slice(start, i));
+      resumedQuotes.push(quote);
+      quote = null;
+      i += 1;
+      start = i + 1;
+      continue;
+    }
+    if (quote === '"') {
+      if (char === '"') quote = null;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+      continue;
+    }
+    const operator = line.startsWith('||', i) || line.startsWith('&&', i) ? 2 : '|&;()'.includes(char) ? 1 : 0;
+    if (operator > 0) {
+      commands.push(line.slice(start, i));
+      if (char === ')' && resumedQuotes.length > 0) quote = resumedQuotes.pop();
+      i += operator - 1;
+      start = i + 1;
+    }
+  }
+  commands.push(line.slice(start));
+  return commands.map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
 }
 
 /**
@@ -199,9 +239,20 @@ function ownWords(rest) {
   let quote = null;
   for (const word of rest.split(/\s+/).filter(Boolean)) {
     if (quote === null && word.startsWith('#')) break;
-    quote = quoteAfter(word, quote);
-    if (word === '--') break;
-    const operator = word.search(/[|&;)]/);
+    if (quote === null && word === '--') break;
+    // An operator inside quotes is part of the word, as in `"a|b"`; only one the shell
+    // would act on ends the command's own words.
+    let operator = -1;
+    for (let i = 0; i < word.length; i += 1) {
+      const char = word[i];
+      if (quote === null && '|&;)'.includes(char)) {
+        operator = i;
+        break;
+      }
+      if (quote !== "'" && char === '\\') i += 1;
+      else if (quote === null && (char === "'" || char === '"')) quote = char;
+      else if (char === quote) quote = null;
+    }
     if (operator === -1) {
       words.push(word);
       continue;
@@ -210,23 +261,6 @@ function ownWords(rest) {
     break;
   }
   return words.join(' ');
-}
-
-/**
- * The quote still open after `word`, given the one open before it: `'` or `"`, or null.
- *
- * @param {string} word
- * @param {string | null} open
- */
-function quoteAfter(word, open) {
-  let quote = open;
-  for (let i = 0; i < word.length; i += 1) {
-    const char = word[i];
-    if (quote !== "'" && char === '\\') i += 1;
-    else if (quote === null && (char === "'" || char === '"')) quote = char;
-    else if (char === quote) quote = null;
-  }
-  return quote;
 }
 
 /**
