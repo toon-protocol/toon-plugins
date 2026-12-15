@@ -146,6 +146,9 @@ test('collects the long flags each named command passes', () => {
     { command: ['channel', 'open'], flag: '--deposit' },
   ]);
   assert.deepEqual(namedFlags(text, 'toon-client'), [{ command: ['send'], flag: '--amount' }]);
+  assert.deepEqual(namedFlags('Run `toon-client send --amount:5`.', 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+  ]);
 });
 
 test('a flag the lowest version lacks fails, and a global flag on the binary passes', async () => {
