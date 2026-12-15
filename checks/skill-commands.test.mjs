@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under mpirun is read, with its flags', () => {
+  const text = [
+    'Run `mpirun toon status --relay r`,',
+    'or `mpiexec -np 4 -- toon-client send --amount 5`.',
+    'Or `X=1 /usr/bin/mpirun --mca btl tcp,self -x RELAY --host node1 /opt/bin/toon version --short`,',
+    'or `mpirun mpirun toon-client up --bogus`.',
+    'Not `mpirun --help`, `mpirun --version`, `mpirun`,',
+    '`mpirun --bogus toon status`, or `mpirun -np -- toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
