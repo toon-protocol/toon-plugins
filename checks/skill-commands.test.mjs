@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under devenv shell -- is read, with its flags', () => {
+  const text = [
+    'Run `devenv shell -- toon status --relay r`,',
+    'or `devenv shell --profile backend -- toon-client send --amount 5`.',
+    'Or `X=1 /usr/bin/devenv -O languages.rust.enable:bool true shell --clean -- /opt/bin/toon version --short`,',
+    'or `devenv shell -- devenv shell -- toon-client up --bogus`.',
+    'Not `devenv shell --help`, `devenv up`, `devenv shell`,',
+    '`devenv shell --bogus -- toon status`, or `devenv shell --profile -- toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
