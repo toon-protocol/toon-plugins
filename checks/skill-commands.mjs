@@ -130,6 +130,13 @@ function withoutComment(line) {
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
  * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * A leading `kubectl exec` is read through to the command it runs in the pod:
+ * `kubectl [global flags] exec pod [flags] -- command [...args]`, where
+ * everything after the `--` is the command's own, flags included, and a path
+ * to the command names the same command. Anything kubectl answers without
+ * running a named command -- another subcommand, `--help`, no `--` before the
+ * command, an unknown flag, a value flag with a missing or flag-like value,
+ * and no pod or command -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +144,122 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutKubectl(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `kubectl exec` runs, or null when
+ * `command` does not start with a form of it that runs one (see
+ * `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutKubectl(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?kubectl\s+/
+    : /^(?:\S+\/)?kubectl\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  const valueOk = (value) => {
+    if (value === null) return false;
+    const v = unquote(value);
+    return v !== '' && !v.startsWith('-');
+  };
+  // Consume one flag word; false when it is not a flag this reader knows. A value
+  // flag takes its value attached (`--env=A=1`, `-eA=1`) or as the next word.
+  const flag = (option, bools, values, shortBools, shortValues) => {
+    if (bools.includes(option)) return true;
+    if (values.includes(option)) return valueOk(take());
+    const attached = option.match(/^(--[a-z][a-z0-9-]*)=(.+)$/);
+    if (attached !== null) return values.includes(attached[1]);
+    const short = option.match(/^-([A-Za-z][\s\S]*)$/);
+    if (short === null) return false;
+    const chars = short[1];
+    for (let i = 0; i < chars.length; i += 1) {
+      const letter = `-${chars[i]}`;
+      if (shortBools.includes(letter)) continue;
+      if (shortValues.includes(letter)) {
+        const restChars = chars.slice(i + 1).replace(/^=/, '');
+        return restChars !== '' || valueOk(take());
+      }
+      return false;
+    }
+    return true;
+  };
+
+  const globalBools = ['--disable-compression', '--insecure-skip-tls-verify', '--match-server-version', '--warnings-as-errors'];
+  const globalValues = ['--as', '--as-group', '--as-uid', '--cache-dir', '--certificate-authority', '--client-certificate', '--client-key', '--cluster', '--context', '--kubeconfig', '--namespace', '--profile', '--proxy-url', '--request-timeout', '--server', '--tls-server-name', '--token', '--user', '--v'];
+  // Global flags may precede `exec`; only `exec` itself runs a command.
+  for (;;) {
+    const word = take();
+    if (word === null) return null;
+    const option = unquote(word);
+    if (option === 'exec') break;
+    if (!flag(option, globalBools, globalValues, [], ['-n', '-s'])) return null;
+  }
+  let pod = null;
+  let filename = false;
+  for (;;) {
+    const word = take();
+    if (word === null) return null;
+    const option = unquote(word);
+    if (option === '--') {
+      if (pod === null && !filename) return null;
+      const program = take();
+      return program === null ? null : named(program, rest, unquote);
+    }
+    if (option.startsWith('-')) {
+      if (option === '-f' || option === '--filename' || option.startsWith('--filename=')
+        || /^-f\S/.test(option)) filename = true;
+      if (!flag(option, ['--quiet', '--stdin', '--tty'],
+        [...globalValues, '--container', '--filename', '--pod-running-timeout'],
+        ['-i', '-q', '-t'], ['-c', '-f', '-n', '-s'])) return null;
+      continue;
+    }
+    // The one plain word before `--` is the pod (or resource/name); a second
+    // one is a command kubectl no longer accepts without the `--`.
+    if (pod !== null || option === '' || /\s/.test(option)) return null;
+    pod = option;
+  }
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program, an option, an
+ * assignment or a trailing slash names none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name.startsWith('-') || /\s/.test(program)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**
