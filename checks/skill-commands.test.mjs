@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under multipass exec is read, with its flags', () => {
+  const text = [
+    'Run `multipass exec relay -- toon status --relay r`,',
+    'or `multipass exec relay --working-directory /srv toon-client send --amount 5`.',
+    'Or `X=1 /usr/bin/multipass exec -v relay -n -- /opt/bin/toon version --short`,',
+    'or `multipass exec relay -- multipass exec other -- toon-client up --bogus`.',
+    'Not `multipass exec --help`, `multipass list`, `multipass exec relay`,',
+    '`multipass exec --bogus relay -- toon status`, or `multipass exec -d -- relay -- toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
