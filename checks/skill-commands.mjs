@@ -129,7 +129,16 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `op run` (1Password CLI) is read through to the command it runs with secrets in its
+ * environment: `op [global flags] run [flags] -- command [...args]`, where `--no-masking`,
+ * `--debug`, `--iso-timestamps` and `--cache` take no value and `--env-file`,
+ * `--environment`, `--account`, `--config`, `--session`, `--encoding` and `--format` take
+ * one value (attached after `=`, or as the next word), and everything after the `--` is
+ * the command's own, flags included; a path to the command names the same command.
+ * Anything `op` answers without running a named command -- another subcommand,
+ * `--help`, no `--` before the command, an unknown flag, a value flag with a missing,
+ * empty or flag-like value, and no command after the `--` -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +146,88 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutOpRun(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `op run` runs, or null when `command` does not
+ * start with a form of it that runs one (see `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutOpRun(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?op\s+/
+    : /^(?:\S+\/)?op\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/) ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  const valueOk = (value) => {
+    if (value === null) return false;
+    const v = unquote(value);
+    return v !== '' && !v.startsWith('-');
+  };
+  const noValue = ['--no-masking', '--debug', '--iso-timestamps', '--cache'];
+  const oneValue = [
+    '--env-file',
+    '--environment',
+    '--account',
+    '--config',
+    '--session',
+    '--encoding',
+    '--format',
+  ];
+  // Consume one flag word; false when it is not a flag this reader knows.
+  const flag = (option) => {
+    if (noValue.includes(option)) return true;
+    if (oneValue.includes(option)) return valueOk(take());
+    const attached = option.match(/^(--[a-z][a-z-]*)=(.+)$/);
+    return attached !== null && oneValue.includes(attached[1]);
+  };
+
+  // Global flags may precede `run`; only `run` itself runs a command.
+  for (;;) {
+    const word = take();
+    if (word === null) return null;
+    const option = unquote(word);
+    if (option === 'run') break;
+    if (!flag(option)) return null;
+  }
+  for (;;) {
+    const word = take();
+    if (word === null) return null;
+    const option = unquote(word);
+    if (option === '--') {
+      const program = take();
+      if (program === null) return null;
+      const name = unquote(program);
+      const base = name.slice(name.lastIndexOf('/') + 1);
+      if (base === '' || base.startsWith('-') || /\s/.test(name) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(name)) {
+        return null;
+      }
+      return rest === '' ? base : `${base} ${rest}`;
+    }
+    if (!flag(option)) return null;
+  }
 }
 
 /**
