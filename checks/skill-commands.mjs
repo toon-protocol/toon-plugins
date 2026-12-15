@@ -130,6 +130,14 @@ function withoutComment(line) {
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
  * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * A leading `nix develop` with `-c`/`--command` is read through to the
+ * command it runs in the build environment: `nix [flags] develop
+ * [installables] [flags] -c command [...args]`, where everything from the
+ * command on is its own, flags included, and a path to the command names
+ * the same command. Anything nix answers without running a named command --
+ * another subcommand, `--help`, an interactive shell or a build phase with
+ * no `-c`, an unknown flag, a value flag with a missing or flag-like value,
+ * and no command -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +145,132 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutNixDevelop(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `nix develop -c`/`--command` runs, or
+ * null when `command` does not start with a form of it that runs one (see
+ * `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutNixDevelop(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?nix\s+/
+    : /^(?:\S+\/)?nix\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  const valueOk = (value) => {
+    if (value === null) return false;
+    const v = unquote(value);
+    return v !== '' && !v.startsWith('-');
+  };
+  // Consume one flag word; false when it is not a flag this reader knows. A value
+  // flag takes its value attached (`--app=relay`, `-arelay`) or as the next word.
+  const flag = (option, bools, values, shortBools, shortValues) => {
+    if (bools.includes(option)) return true;
+    if (values.includes(option)) return valueOk(take());
+    const attached = option.match(/^(--[a-zA-Z][a-zA-Z0-9-]*)=(.+)$/);
+    if (attached !== null) return values.includes(attached[1]);
+    const short = option.match(/^-([A-Za-z][\s\S]*)$/);
+    if (short === null) return false;
+    const chars = short[1];
+    for (let i = 0; i < chars.length; i += 1) {
+      const letter = `-${chars[i]}`;
+      if (shortBools.includes(letter)) continue;
+      if (shortValues.includes(letter)) {
+        const restChars = chars.slice(i + 1).replace(/^=/, '');
+        return restChars !== '' || valueOk(take());
+      }
+      return false;
+    }
+    return true;
+  };
+
+  // Flags that take two values (`--option name value` and its kin).
+  const twoValues = ['--arg', '--argstr', '--option', '--override-flake', '--redirect'];
+  const bools = ['--accept-flake-config', '--debug', '--ignore-environment', '--impure',
+    '--no-registries', '--no-write-lock-file', '--offline', '--print-build-logs',
+    '--refresh', '--verbose'];
+  const values = ['--eval-store', '--expr', '--file', '--include', '--keep',
+    '--log-format', '--phase', '--profile', '--store', '--unset'];
+  const known = (option) => {
+    if (twoValues.includes(option)) return valueOk(take()) && valueOk(take());
+    return flag(option, bools, values, ['-i', '-L', '-v'], ['-f', '-I', '-k', '-u']);
+  };
+  // Global flags may precede `develop`; only `develop` runs a command here.
+  for (;;) {
+    const word = take();
+    if (word === null) return null;
+    const option = unquote(word);
+    if (option === 'develop') break;
+    if (!known(option)) return null;
+  }
+  // Installables and options, in either order, until `-c`/`--command`; without
+  // one `nix develop` starts an interactive shell and names no command. A
+  // build-phase flag likewise runs no named command.
+  for (;;) {
+    const word = take();
+    if (word === null) return null;
+    const option = unquote(word);
+    if (option === '-c' || option === '--command') {
+      const program = take();
+      return program === null ? null : named(program, rest, unquote);
+    }
+    if (['--build', '--check', '--configure', '--install', '--installcheck',
+      '--unpack'].includes(option)) return null;
+    if (option.startsWith('-')) {
+      // A short cluster may end in `c`, as in `-ic`.
+      const cluster = option.match(/^-([iLv]+)c$/);
+      if (cluster !== null) {
+        const program = take();
+        return program === null ? null : named(program, rest, unquote);
+      }
+      if (!known(option)) return null;
+      continue;
+    }
+    if (option === '' || /\s/.test(option)) return null;
+  }
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program, an option, an
+ * assignment or a trailing slash names none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name.startsWith('-') || /\s/.test(program)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**

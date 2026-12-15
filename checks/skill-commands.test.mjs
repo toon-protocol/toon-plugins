@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under nix develop -c is read, with its flags', () => {
+  const text = [
+    'Run `nix develop nixpkgs#hello -c toon status --relay r`,',
+    'or `nix develop --impure .#default --command toon-client send --amount 5`.',
+    'Or `X=1 /usr/bin/nix --option experimental-features nix-command develop --keep HOME -ic /opt/bin/toon version --short`,',
+    'or `nix develop -c nix develop -c toon-client up --bogus`.',
+    'Not `nix develop --help`, `nix build`, `nix develop`, `nix develop --build`,',
+    '`nix develop --bogus -c toon status`, or `nix develop --keep -- -c toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
