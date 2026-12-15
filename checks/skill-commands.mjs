@@ -129,7 +129,20 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. A leading
+ * `flox activate` in its exec form is read through to the command it
+ * runs in the activated environment: `flox activate [options] --
+ * command [...args]`, where `--trust` (also `-t`), `--start-services`
+ * (also `-s`), `--no-start-services` and `--add-sbin` take no value,
+ * `--dir` (also `-d`), `--remote` (also `-r`), `--mode` (also `-m`)
+ * and `--generation` (also `-g`) take a value (after `=` or as the
+ * next word), and everything after `--` is the command's own, flags
+ * included; a path to the command names the same command. Anything
+ * flox answers without exec-ing a named command -- the bare
+ * interactive form, the `-c`/`--command` shell-string form, another
+ * subcommand, an unknown option, a value option with a missing,
+ * empty or option-like value, a bare word before `--`, and no
+ * command after `--` -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +150,99 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutFlox(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `flox activate --` runs, or null when
+ * `command` does not start with a form of it that runs one (see
+ * `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutFlox(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?flox\s+activate\s+/
+    : /^(?:\S+\/)?flox\s+activate\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  const valueOk = (value) => {
+    if (value === null) return false;
+    const v = unquote(value);
+    return v !== '' && !v.startsWith('-');
+  };
+  for (;;) {
+    const word = take();
+    if (word === null) return null;
+    const option = unquote(word);
+    if (option === '--') {
+      const program = take();
+      if (program === null) return null;
+      return named(program, rest, unquote);
+    }
+    if (["--trust", "--start-services", "--no-start-services", "--add-sbin", "-t", "-s"].includes(option)) continue;
+    const valueLong = ["--dir", "--remote", "--mode", "--generation"];
+    const attached = option.match(/^(--[a-z][a-z-]*)=(.+)$/);
+    if (valueLong.includes(option)) {
+      if (!valueOk(take())) return null;
+      continue;
+    }
+    if (attached !== null && valueLong.includes(attached[1])) {
+      if (!valueOk(attached[2])) return null;
+      continue;
+    }
+    if (["-d", "-r", "-m", "-g"].includes(option)) {
+      if (!valueOk(take())) return null;
+      continue;
+    }
+    const shortAttached = option.match(/^(-[a-z])(.+)$/);
+    if (shortAttached !== null && ["-d", "-r", "-m", "-g"].includes(shortAttached[1])) {
+      if (!valueOk(shortAttached[2])) return null;
+      continue;
+    }
+    if (option.startsWith('-')) return null;
+    return null;
+
+  }
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program, an option, an
+ * assignment or a trailing slash names none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name.startsWith('-') || /\s/.test(program)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**
