@@ -130,6 +130,17 @@ function withoutComment(line) {
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
  * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * A leading `aws ssm start-session` under the
+ * `AWS-StartInteractiveCommand` document is read through to the
+ * command string in `--parameters command='...'`: `aws [flags] ssm
+ * start-session --target <id> --document-name
+ * AWS-StartInteractiveCommand --parameters command='command
+ * [...args]'`, where everything in the string is the command's own,
+ * flags included, and a path to the command names the same command.
+ * Anything answered without running a named command -- another
+ * subcommand, another document, a plain session with no parameters,
+ * a JSON parameters value, no target, an unknown flag, and a value
+ * flag with a missing or flag-like value -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +148,154 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutAwsSsmStartSession(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `aws ssm start-session` with the
+ * `AWS-StartInteractiveCommand` document runs, or null when `command`
+ * does not start with a form of it that runs one (see `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutAwsSsmStartSession(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?aws\s+/
+    : /^(?:\S+\/)?aws\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  const valueOk = (value) => {
+    if (value === null) return false;
+    const v = unquote(value);
+    return v !== '' && !v.startsWith('-');
+  };
+  // Consume one flag word; false when it is not a flag this reader knows. A value
+  // flag takes its value attached (`--app=relay`, `-arelay`) or as the next word.
+  const flag = (option, bools, values, shortBools, shortValues) => {
+    if (bools.includes(option)) return true;
+    if (values.includes(option)) return valueOk(take());
+    const attached = option.match(/^(--[a-zA-Z][a-zA-Z0-9-]*)=(.+)$/);
+    if (attached !== null) return values.includes(attached[1]);
+    const short = option.match(/^-([A-Za-z][\s\S]*)$/);
+    if (short === null) return false;
+    const chars = short[1];
+    for (let i = 0; i < chars.length; i += 1) {
+      const letter = `-${chars[i]}`;
+      if (shortBools.includes(letter)) continue;
+      if (shortValues.includes(letter)) {
+        const restChars = chars.slice(i + 1).replace(/^=/, '');
+        return restChars !== '' || valueOk(take());
+      }
+      return false;
+    }
+    return true;
+  };
+
+  // The command named by one shell-command string, or null.
+  const scripted = (word) => {
+    if (word === null) return null;
+    const text = unquote(word).trim()
+      .replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)+/, '');
+    const split = text.match(/^(\S+)(?:\s+([\s\S]*))?$/);
+    return split === null ? null : named(split[1], split[2] ?? '', unquote);
+  };
+
+  const known = (option) => flag(option,
+    ['--debug', '--no-paginate', '--no-sign-request', '--no-verify-ssl'],
+    ['--ca-bundle', '--cli-connect-timeout', '--cli-read-timeout',
+     '--color', '--endpoint-url', '--output', '--profile', '--query',
+     '--reason', '--region'], [], []);
+  // Global flags may precede each subcommand; only `ssm start-session`
+  // runs a command here.
+  for (const sub of ['ssm', 'start-session']) {
+    for (;;) {
+      const word = take();
+      if (word === null) return null;
+      const option = unquote(word);
+      if (option === sub) break;
+      if (!known(option)) return null;
+    }
+  }
+  // The command is named only by `--parameters command='...'` under
+  // the `AWS-StartInteractiveCommand` document, with a `--target`;
+  // any other document, a JSON parameters value, or a plain session
+  // names no command this check can read.
+  let inner = null;
+  let target = false;
+  let document = false;
+  let parameters = false;
+  for (;;) {
+    const word = take();
+    if (word === null) break;
+    const option = unquote(word);
+    const attached = option.match(
+      /^(--target|--document-name|--parameters)=([\s\S]+)$/);
+    const name = attached === null ? option : attached[1];
+    if (['--target', '--document-name', '--parameters'].includes(name)) {
+      const value = attached === null ? take() : attached[2];
+      if (value === null) return null;
+      if (name === '--target') {
+        if (target || !valueOk(value)) return null;
+        target = true;
+      } else if (name === '--document-name') {
+        if (document || unquote(value) !== 'AWS-StartInteractiveCommand') {
+          return null;
+        }
+        document = true;
+      } else {
+        if (parameters) return null;
+        parameters = true;
+        const match = unquote(value).trim().match(/^command=([\s\S]+)$/);
+        if (match === null) return null;
+        const text = unquote(match[1].trim());
+        if (/^\S*,/.test(text)) return null;
+        inner = scripted(text);
+        if (inner === null) return null;
+      }
+      continue;
+    }
+    if (!option.startsWith('-') || !known(option)) return null;
+  }
+  return inner !== null && target && document ? inner : null;
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program, an option, an
+ * assignment or a trailing slash names none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name.startsWith('-') || /\s/.test(program)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**

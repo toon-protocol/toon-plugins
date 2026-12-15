@@ -285,6 +285,30 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under aws ssm start-session is read, with its flags', () => {
+  const text = [
+    "Run `aws ssm start-session --target i-0123456789abcdef0 --document-name AWS-StartInteractiveCommand --parameters command='toon status --relay r'`,",
+    "or `aws --profile prod ssm start-session --target i-0123456789abcdef0 --document-name AWS-StartInteractiveCommand --parameters 'command=toon-client send --amount 5' --region eu-west-1`.",
+    "Or `X=1 /usr/bin/aws ssm start-session --target=i-1 --document-name=AWS-StartInteractiveCommand --parameters command='/opt/bin/toon version --short'`,",
+    'or `aws ssm start-session --target i-1 --document-name AWS-StartInteractiveCommand --parameters command=\'aws ssm start-session --target i-2 --document-name AWS-StartInteractiveCommand --parameters command="toon-client up --bogus"\'`.',
+    'Not `aws ssm start-session --target i-1`, `aws ssm describe-instance-information`,',
+    "`aws ssm start-session --target i-1 --document-name AWS-StartSSHSession --parameters command='toon status'`,",
+    '`aws ssm start-session --document-name AWS-StartInteractiveCommand --parameters command=\'toon status\'`,',
+    'or `aws ssm start-session --target i-1 --document-name AWS-StartInteractiveCommand --bogus --parameters command=\'toon status\'`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
