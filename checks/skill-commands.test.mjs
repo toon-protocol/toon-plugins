@@ -285,6 +285,30 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under az vm run-command invoke --scripts is read, with its flags', () => {
+  const text = [
+    "Run `az vm run-command invoke -g relay -n vm1 --command-id RunShellScript --scripts 'toon status --relay r'`,",
+    'or `az vm run-command invoke --resource-group relay --name vm1 --scripts "toon-client send --amount 5"`.',
+    "Or `X=1 /usr/bin/az vm run-command invoke -g relay -n vm1 --scripts '/opt/bin/toon version --short'`,",
+    'or `az vm run-command invoke -g relay -n vm1 --scripts "az vm run-command invoke -g relay -n vm2 --scripts \'toon-client up --bogus\'"`.',
+    'Not `az vm run-command invoke -g relay -n vm1 --command-id RunShellScript`, `az vm list`,',
+    "`az vm run-command invoke -g relay -n vm1 --scripts @script.sh`,",
+    "`az vm run-command invoke -g relay -n vm1 --bogus --scripts 'toon status'`,",
+    'or `az vm run-command invoke -g relay -n vm1 --scripts toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
