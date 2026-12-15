@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under runc exec is read, with its flags', () => {
+  const text = [
+    'Run `runc exec relay toon status --relay r`,',
+    'or `runc exec -t -e MODE=prod relay toon-client send --amount 5`.',
+    'Or `X=1 /usr/sbin/runc --root /run/runc exec --user 0 --cwd /srv relay -- /opt/bin/toon version --short`,',
+    'or `runc exec relay runc exec other toon-client up --bogus`.',
+    'Not `runc exec --help`, `runc list`, `runc exec relay`,',
+    '`runc exec --bogus relay toon status`, or `runc exec -p process.json relay toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
