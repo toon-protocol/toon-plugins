@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under buildah run is read, with its flags', () => {
+  const text = [
+    'Run `buildah run relay toon status --relay r`,',
+    'or `buildah run -t -e MODE=prod relay toon-client send --amount 5`.',
+    'Or `X=1 /usr/bin/buildah --log-level warn run --user root --working-dir /srv relay /opt/bin/toon version --short`,',
+    'or `buildah run relay buildah run other toon-client up --bogus`.',
+    'Not `buildah run --help`, `buildah images`, `buildah run relay`,',
+    '`buildah run --bogus relay toon status`, or `buildah run --env -- relay toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
