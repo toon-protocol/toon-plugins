@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under pdsh is read, with its flags', () => {
+  const text = [
+    'Run `pdsh -w relay-1,relay-2 -l deploy toon status --relay r`,',
+    'or `pdsh -g relays -S toon-client send --amount 5`.',
+    'Or `X=1 /usr/bin/pdsh -a /opt/bin/toon version --short`,',
+    "or `pdsh -w relay-1 'pdsh -w db-1 toon-client up --bogus'`.",
+    'Not `pdsh toon status`, `pdsh -w relay-1 -q`,',
+    '`pdsh -V toon status`,',
+    'or `pdsh -w relay-1 --bogus toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
