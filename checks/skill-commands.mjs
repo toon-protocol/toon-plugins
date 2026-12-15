@@ -303,7 +303,8 @@ export function lowestVersion(skill, rangeKey) {
   const line = frontmatter.split('\n').find((l) => l.startsWith(`${rangeKey}:`));
   if (line === undefined) throw new Error(`The skill's frontmatter has no \`${rangeKey}\` key.`);
   const range = line.slice(rangeKey.length + 1).trim().replace(/^["']|["']$/g, '');
-  const bound = range.match(/>=\s*(\d+)(?:\.(\d+))?(?:\.(\d+))?/);
+  const bounds = [...range.matchAll(/>=\s*(\d+)(?:\.(\d+))?(?:\.(\d+))?/g)];
+  const bound = bounds.sort((a, b) => (Number(b[1]) - Number(a[1])) || (Number(b[2] ?? 0) - Number(a[2] ?? 0)) || (Number(b[3] ?? 0) - Number(a[3] ?? 0)))[0];
   if (bound === null) throw new Error(`The range \`${range}\` under \`${rangeKey}\` has no lower bound.`);
   return [bound[1], bound[2] ?? '0', bound[3] ?? '0'].join('.');
 }
