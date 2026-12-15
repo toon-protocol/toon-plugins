@@ -179,7 +179,7 @@ async function pushBranch(
 /** Last `<review-summary>` block in a session's output, or null if it wrote none. */
 function reviewSummary(stdout: string): string | null {
   const blocks = [...stdout.matchAll(/<review-summary>([\s\S]*?)<\/review-summary>/g)];
-  return blocks.length > 0 ? blocks[blocks.length - 1]![1]!.trim() : null;
+  return blocks.length > 0 ? blocks[blocks.length - 1]![1]!.trim() || null : null;
 }
 
 function openPrFor(head: string): { number: number; url: string } | undefined {
