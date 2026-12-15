@@ -232,6 +232,25 @@ test('a flag after a pipe, `&&`, `;`, `)` or a bare `--` is not the command\'s',
   assert.deepEqual(namedCommands(text, 'toon'), [['event', 'query'], ['x'], ['w']]);
 });
 
+test('a shell operator inside a quoted argument does not split the command', () => {
+  const text = [
+    '```',
+    'toon send --body "gm | toon bogus --nope" --relay r',
+    "toon send --body 'gm; toon bogus --nope' --relay r",
+    'echo "$(toon version --short)"',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['send'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--body' },
+    { command: ['send'], flag: '--relay' },
+    { command: ['send'], flag: '--body' },
+    { command: ['send'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+});
+
 test('a shell comment names no command or flag, but a quoted `#` is not one', () => {
   const text = [
     'Send it with `toon send g.toon.relay # use --bogus for X`.',

@@ -128,16 +128,73 @@ function withoutComment(line) {
 }
 
 /**
- * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`
+ * outside quotes (a `$(` inside double quotes still runs, so it still splits), each without
+ * its leading space or a leading `do`, `then`, `else`, `!` or `time`. An operator inside a
+ * quoted argument is that argument's text: `--body "gm | toon bogus"` names no `toon bogus`.
  *
  * @param {string} line
  * @returns {string[]}
  */
 function shellCommands(line) {
-  return line
-    .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+  const commands = [];
+  const quoteStack = [];
+  let current = '';
+  let quote = null;
+  const push = () => {
+    commands.push(current);
+    current = '';
+  };
+  for (let i = 0; i < line.length; i += 1) {
+    const char = line[i];
+    const next = line[i + 1];
+    if (quote === "'") {
+      current += char;
+      if (char === "'") quote = null;
+    } else if (char === '\\' && next !== undefined) {
+      // An escaped character is not an operator, and an escaped quote does not
+      // close the quote it is in: `\\|` and `\"a | b\"` name no second command.
+      current += char + next;
+      i += 1;
+    } else if (quote === '"') {
+      if (char === '"') {
+        quote = null;
+        current += char;
+      } else if (char === '$' && next === '(') {
+        // A command substitution still runs inside double quotes.
+        push();
+        quoteStack.push(quote);
+        quote = null;
+        i += 1;
+      } else {
+        current += char;
+      }
+    } else if (char === "'" || char === '"') {
+      quote = char;
+      current += char;
+    } else if (char === '$' && next === '(') {
+      push();
+      quoteStack.push(null);
+      i += 1;
+    } else if ((char === '|' && next === '|') || (char === '&' && next === '&')) {
+      push();
+      i += 1;
+    } else if (char === '(') {
+      push();
+      quoteStack.push(null);
+    } else if (char === ')') {
+      push();
+      quote = quoteStack.pop() ?? null;
+    } else if (char === '|' || char === '&' || char === ';') {
+      push();
+    } else {
+      current += char;
+    }
+  }
+  push();
+  return commands.map((command) =>
+    command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''),
+  );
 }
 
 /**
@@ -199,9 +256,9 @@ function ownWords(rest) {
   let quote = null;
   for (const word of rest.split(/\s+/).filter(Boolean)) {
     if (quote === null && word.startsWith('#')) break;
+    const operator = operatorAt(word, quote);
     quote = quoteAfter(word, quote);
     if (word === '--') break;
-    const operator = word.search(/[|&;)]/);
     if (operator === -1) {
       words.push(word);
       continue;
@@ -210,6 +267,28 @@ function ownWords(rest) {
     break;
   }
   return words.join(' ');
+}
+
+/**
+ * Where an operator the shell would act on sits in `word`, given the quote open before
+ * it, or -1: an operator inside quotes is the argument's text, not a separator.
+ *
+ * @param {string} word
+ * @param {string | null} open
+ */
+function operatorAt(word, open) {
+  let quote = open;
+  for (let i = 0; i < word.length; i += 1) {
+    const char = word[i];
+    if (quote === "'") {
+      if (char === "'") quote = null;
+    } else if (char === '\\') i += 1;
+    else if (quote === '"') {
+      if (char === '"') quote = null;
+    } else if (char === "'" || char === '"') quote = char;
+    else if ('|&;)'.includes(char)) return i;
+  }
+  return -1;
 }
 
 /**
