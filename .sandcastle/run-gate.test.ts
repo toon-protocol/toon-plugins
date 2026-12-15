@@ -98,6 +98,19 @@ test('a GitHub expression in env or working-directory skips the step too', () =>
   assert.match(notes.join('\n'), /Secretive/);
 });
 
+test('a step whose env is not a mapping of scalars is skipped, not exported as [object Object]', () => {
+  const mapping = gateFromCi(
+    'jobs:\n  gate:\n    steps:\n      - name: Nested\n        env:\n          FOO:\n            bar: 1\n        run: make\n'
+  );
+  assert.deepEqual(mapping.steps, []);
+  assert.match(mapping.notes.join('\n'), /Nested/);
+  const list = gateFromCi(
+    'jobs:\n  gate:\n    steps:\n      - name: Listed\n        env: [FOO=bar]\n        run: make\n'
+  );
+  assert.deepEqual(list.steps, []);
+  assert.match(list.notes.join('\n'), /Listed/);
+});
+
 test('the expression note names the expression syntax literally', () => {
   const { notes } = gateFromCi('jobs:\n  gate:\n    steps:\n      - run: echo ${{ x }}\n');
   assert.match(notes.join('\n'), /a \$\{\{ \}\} expression/);

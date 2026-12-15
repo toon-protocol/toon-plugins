@@ -99,6 +99,14 @@ export function gateFromCi(ciYaml: string | null): Gate {
       notes.push(`Skipped "${name}": it uses a \${{ }} expression this runner cannot evaluate.`);
       return;
     }
+    if (step.env !== undefined) {
+      const env = step.env;
+      const scalar = (v: unknown) => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean';
+      if (typeof env !== 'object' || env === null || Array.isArray(env) || !Object.values(env).every(scalar)) {
+        notes.push(`Skipped "${name}": its \`env:\` is not a mapping of scalar values this runner can export.`);
+        return;
+      }
+    }
     let command = step.run.replace(/\n$/, '');
     const env = Object.entries((step.env ?? {}) as Record<string, unknown>);
     if (env.length > 0) {
