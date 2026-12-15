@@ -102,7 +102,11 @@ export function namedFlags(text, binary) {
  */
 function namedInvocations(text, binary) {
   const prefix = `${binary} `;
-  const inCode = [...inlineSpans(outsideCodeBlocks(text)), ...joinContinuations(insideCodeBlocks(text))];
+  const inCode = [
+    ...inlineSpans(outsideCodeBlocks(text)),
+    ...[...outsideCodeBlocks(text).matchAll(/<code>([^<]*)<\/code>/gi)].map((m) => m[1]),
+    ...joinContinuations(insideCodeBlocks(text)),
+  ];
   const prose = joinContinuations(outsideCodeBlocks(text)).map((line) => line.trimStart());
   return [...inCode.map(withoutComment).flatMap(shellCommands), ...prose]
     .filter((command) => command.startsWith(prefix))

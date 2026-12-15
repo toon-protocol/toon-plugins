@@ -72,6 +72,7 @@ test('collects inline code spans and code-block lines that start with the binary
 
   assert.deepEqual(namedCommands(text, 'toon'), [['event', 'publish'], [], ['channel', 'open']]);
   assert.deepEqual(namedCommands(text, 'toon-client'), [['send']]);
+  assert.deepEqual(namedCommands('Run <code>toon-client send</code> first.', 'toon-client'), [['send']]);
 });
 
 test('reads the lowest version of a range from a skill\'s frontmatter', () => {
