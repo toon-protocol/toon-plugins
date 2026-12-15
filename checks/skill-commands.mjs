@@ -439,7 +439,7 @@ async function checkCommands(binary, version, named, flags, runHelp) {
  * @param {string} commandLine
  */
 function listsSubcommands(help, commandLine) {
-  if (/^Commands:/m.test(help)) return true;
+  if (/^\s*(?:Available Commands|Commands|SUBCOMMANDS):/m.test(help)) return true;
   return new RegExp(`${escapeRegExp(commandLine)} [a-z-]+(?: <[^>]+>)?\\|[a-z-]+`).test(help);
 }
 

@@ -183,6 +183,24 @@ test('a subcommand whose --help exits 0 but shows only its parent\'s help fails'
   ]);
 });
 
+test('an Available Commands heading lists subcommands, so an unknown one fails', async () => {
+  const root = repo({
+    'plugins/toon-client/skills/sending-with-toon-client/SKILL.md': sendingWithToonClient(
+      'Run `toon-client channel open`, then `toon-client channel frobnicate`.',
+    ),
+  });
+  const channel = { exitCode: 0, stdout: 'Usage: toon-client channel [command]\n\nAvailable Commands:\n  open\n  close\n', stderr: '' };
+  const top = { exitCode: 0, stdout: 'Usage: toon-client <command>\n\nCommands:\n  channel\n', stderr: '' };
+  const runHelp = async (_binary, _version, path) => (path.length === 0 ? top : channel);
+
+  const problems = await checkRepo(root, runHelp);
+
+  assert.deepEqual(problems, [
+    'plugins/toon-client/skills/sending-with-toon-client/SKILL.md: `toon-client channel frobnicate` is not' +
+      ' a command of toon-client 5.0.0 (`toon-client channel frobnicate --help` does not name `frobnicate`)',
+  ]);
+});
+
 test('a plain word after a command that lists no subcommands is its argument, not a command', async () => {
   const root = repo({
     'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md': sendingWithToonCli('Run `toon add echo --yes`.'),
