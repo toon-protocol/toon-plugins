@@ -165,7 +165,9 @@ export function inlineSpans(text) {
 }
 
 /**
- * The lines of `text`, with each line that ends in `\` joined to the line after it.
+ * The lines of `text`, with each line that ends in `\` joined to the line after it. A
+ * backslash inside a shell comment joins nothing: the comment ends at the newline, so
+ * the line after it is a command of its own, not part of the comment.
  *
  * @param {string} text
  * @returns {string[]}
@@ -175,7 +177,7 @@ function joinContinuations(text) {
   let pending = null;
   for (const line of text.split('\n')) {
     const joined = pending === null ? line : `${pending} ${line.trimStart()}`;
-    if (/\\\s*$/.test(joined)) {
+    if (/\\\s*$/.test(joined) && withoutComment(joined) === joined) {
       pending = joined.replace(/\s*\\\s*$/, '');
     } else {
       lines.push(joined);

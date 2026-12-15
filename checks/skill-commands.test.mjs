@@ -254,6 +254,28 @@ test('a shell comment names no command or flag, but a quoted `#` is not one', ()
   assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['send'], ['send'], ['send'], ['send']]);
 });
 
+test('a backslash in a shell comment does not continue it onto the next line', () => {
+  const text = [
+    '```bash',
+    '# send it \\',
+    'toon send --bogus',
+    'toon send --to K # then \\',
+    'toon-client send g.toon.relay --made-up',
+    'toon send "a # b" \\',
+    '  --amount 5',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['send'], ['send']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--bogus' },
+    { command: ['send'], flag: '--to' },
+    { command: ['send'], flag: '--amount' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [{ command: ['send'], flag: '--made-up' }]);
+});
+
 test('a second command after a shell operator is read too, with its own flags', () => {
   const text = [
     'Run `toon y --a; toon z --b` or `nak event | toon-client send g.r --json`.',
