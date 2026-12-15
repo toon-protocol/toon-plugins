@@ -305,7 +305,7 @@ export function lowestVersion(skill, rangeKey) {
   const range = line.slice(rangeKey.length + 1).trim().replace(/^["']|["']$/g, '');
   const bound = range.match(/>=\s*(\d+)(?:\.(\d+))?(?:\.(\d+))?/);
   if (bound === null) throw new Error(`The range \`${range}\` under \`${rangeKey}\` has no lower bound.`);
-  return [bound[1], bound[2] ?? '0', bound[3] ?? '0'].join('.');
+  return [bound[1], bound[2] ?? '0', bound[3] ?? '0'].map((part) => String(Number(part))).join('.');
 }
 
 /**
