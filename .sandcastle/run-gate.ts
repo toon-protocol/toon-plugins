@@ -99,6 +99,10 @@ export function gateFromCi(ciYaml: string | null): Gate {
       notes.push(`Skipped "${name}": it uses a \${{ }} expression this runner cannot evaluate.`);
       return;
     }
+    if (step.run.trim() === '') {
+      notes.push(`Skipped "${name}": its \`run:\` is empty, so it runs nothing.`);
+      return;
+    }
     let command = step.run.replace(/\n$/, '');
     const env = Object.entries((step.env ?? {}) as Record<string, unknown>);
     if (env.length > 0) {

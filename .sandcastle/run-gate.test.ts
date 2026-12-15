@@ -78,6 +78,15 @@ test('a ci.yml with no gate job runs nothing, and says why', () => {
   assert.match(notes.join('\n'), /no `gate` or `checks` job/);
 });
 
+test('an empty run step is skipped with a note, not counted as the gate', () => {
+  const { steps, notes } = gateFromCi(
+    'jobs:\n  gate:\n    steps:\n      - name: Blank\n        run: "  "'
+  );
+  assert.deepEqual(steps, []);
+  assert.match(notes.join('\n'), /Blank/);
+  assert.match(notes.join('\n'), /no runnable step/);
+});
+
 test('a gate job with no runnable step runs nothing, and says so', () => {
   const { steps, notes } = gateFromCi(
     'jobs:\n  gate:\n    steps:\n      - uses: actions/checkout@v4\n'
