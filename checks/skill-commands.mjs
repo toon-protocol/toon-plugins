@@ -130,6 +130,12 @@ function withoutComment(line) {
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
  * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * A leading `proto run` is read through to the tool it runs:
+ * `proto run <tool> [<version>] [--exe <exe>] [-- <args>]`, where the tool
+ * (or the `--exe` executable) is the command and everything after `--` is
+ * its own, flags included. Anything proto answers without running a named
+ * tool -- another subcommand, `--help`, a word before `--` that is neither
+ * a version nor `--exe`, and no tool -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +143,111 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutProtoRun(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `proto run` runs, or null when
+ * `command` does not start with a form of it that runs one (see
+ * `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutProtoRun(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?proto\s+/
+    : /^(?:\S+\/)?proto\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  const valueOk = (value) => {
+    if (value === null) return false;
+    const v = unquote(value);
+    return v !== '' && !v.startsWith('-');
+  };
+  // Consume one flag word; false when it is not a flag this reader knows. A value
+  // flag takes its value attached (`--app=relay`, `-arelay`) or as the next word.
+  const flag = (option, bools, values, shortBools, shortValues) => {
+    if (bools.includes(option)) return true;
+    if (values.includes(option)) return valueOk(take());
+    const attached = option.match(/^(--[a-zA-Z][a-zA-Z0-9-]*)=(.+)$/);
+    if (attached !== null) return values.includes(attached[1]);
+    const short = option.match(/^-([A-Za-z][\s\S]*)$/);
+    if (short === null) return false;
+    const chars = short[1];
+    for (let i = 0; i < chars.length; i += 1) {
+      const letter = `-${chars[i]}`;
+      if (shortBools.includes(letter)) continue;
+      if (shortValues.includes(letter)) {
+        const restChars = chars.slice(i + 1).replace(/^=/, '');
+        return restChars !== '' || valueOk(take());
+      }
+      return false;
+    }
+    return true;
+  };
+
+  // Only `run` runs a tool here: `proto run <tool> [<version>] [--exe <exe>]
+  // [-- <args>]`, where the tool (or the `--exe` executable) is the command
+  // and everything after `--` is its own. A word before `--` that is neither
+  // a version nor `--exe` is left alone, as is any other subcommand.
+  if (unquote(take() ?? '') !== 'run') return null;
+  const toolWord = take();
+  if (toolWord === null) return null;
+  let program = unquote(toolWord).split('@')[0];
+  for (;;) {
+    const word = take();
+    if (word === null) return named(program, '', unquote);
+    const option = unquote(word);
+    if (option === '--') return named(program, rest, unquote);
+    if (option === '--exe') {
+      const exe = take();
+      if (!valueOk(exe)) return null;
+      program = unquote(exe);
+      continue;
+    }
+    if (/^v?\d[\w.+-]*$/.test(option)
+      || ['canary', 'latest', 'nightly', 'stable'].includes(option)) continue;
+    return null;
+  }
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program, an option, an
+ * assignment or a trailing slash names none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name.startsWith('-') || /\s/.test(program)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**
