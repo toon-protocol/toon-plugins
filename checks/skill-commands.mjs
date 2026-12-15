@@ -130,6 +130,14 @@ function withoutComment(line) {
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
  * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * A leading `salt-ssh '<target>' cmd.run` is read through to the
+ * command string it runs on the hosts: `salt-ssh [flags] '<target>'
+ * cmd.run 'command [...args]' [key=value ...]`, where everything in
+ * the string is the command's own, flags included, and a path to
+ * the command names the same command. Anything Salt SSH answers
+ * without running a named command -- another function, no command
+ * string, no target, a second positional, an unknown flag, and a
+ * value flag with a missing or flag-like value -- is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +145,136 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutSaltSshCmdRun(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `salt-ssh '<target>' cmd.run`
+ * runs, or null when `command` does not start with a form of it that
+ * runs one (see `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutSaltSshCmdRun(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?salt-ssh\s+/
+    : /^(?:\S+\/)?salt-ssh\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  const valueOk = (value) => {
+    if (value === null) return false;
+    const v = unquote(value);
+    return v !== '' && !v.startsWith('-');
+  };
+  // Consume one flag word; false when it is not a flag this reader knows. A value
+  // flag takes its value attached (`--app=relay`, `-arelay`) or as the next word.
+  const flag = (option, bools, values, shortBools, shortValues) => {
+    if (bools.includes(option)) return true;
+    if (values.includes(option)) return valueOk(take());
+    const attached = option.match(/^(--[a-zA-Z][a-zA-Z0-9-]*)=(.+)$/);
+    if (attached !== null) return values.includes(attached[1]);
+    const short = option.match(/^-([A-Za-z][\s\S]*)$/);
+    if (short === null) return false;
+    const chars = short[1];
+    for (let i = 0; i < chars.length; i += 1) {
+      const letter = `-${chars[i]}`;
+      if (shortBools.includes(letter)) continue;
+      if (shortValues.includes(letter)) {
+        const restChars = chars.slice(i + 1).replace(/^=/, '');
+        return restChars !== '' || valueOk(take());
+      }
+      return false;
+    }
+    return true;
+  };
+
+  // The command named by one shell-command string, or null.
+  const scripted = (word) => {
+    if (word === null) return null;
+    const text = unquote(word).trim()
+      .replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)+/, '');
+    const split = text.match(/^(\S+)(?:\s+([\s\S]*))?$/);
+    return split === null ? null : named(split[1], split[2] ?? '', unquote);
+  };
+
+  const known = (option) => flag(option,
+    ['--askpass', '--force-color', '--identities-only', '--ignore-host-keys',
+     '--key-deploy', '--no-color', '--no-host-keys', '--passwd', '--preflight',
+     '--refresh-cache', '--regen-keys', '--static', '--sudo', '--verbose',
+     '--wipe'],
+    ['--config-dir', '--max-procs', '--out', '--out-file', '--priv',
+     '--return', '--roster-file', '--state-output', '--sudo-user',
+     '--thin', '--timeout', '--user'],
+    ['-i', '-v'], ['-c', '-r', '-t', '-u']);
+  // Only `cmd.run` runs the next word as a shell command on the one
+  // target named before it; any other function reads its arguments as
+  // its own, so those forms are left alone. Words after the command
+  // string are `cmd.run` keyword arguments (`cwd=...` and its kin).
+  let inner = null;
+  let targets = 0;
+  for (;;) {
+    const word = take();
+    if (word === null) break;
+    const option = unquote(word);
+    if (option === 'cmd.run') {
+      if (inner !== null || targets !== 1) return null;
+      inner = scripted(take());
+      if (inner === null) return null;
+      for (;;) {
+        const extra = take();
+        if (extra === null) break;
+        if (!/^[A-Za-z_][A-Za-z0-9_]*=\S*$/.test(unquote(extra))) return null;
+      }
+      break;
+    }
+    if (option.startsWith('-')) {
+      if (!known(option)) return null;
+      continue;
+    }
+    if (option === '' || /\s/.test(option)) return null;
+    targets += 1;
+    if (targets > 1) return null;
+  }
+  return inner !== null && targets === 1 ? inner : null;
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program, an option, an
+ * assignment or a trailing slash names none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name.startsWith('-') || /\s/.test(program)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**

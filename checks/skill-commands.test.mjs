@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under salt-ssh cmd.run is read, with its flags', () => {
+  const text = [
+    "Run `salt-ssh 'relay*' cmd.run 'toon status --relay r'`,",
+    "or `salt-ssh -t 30 --roster-file roster 'web*' cmd.run 'toon-client send --amount 5' cwd=/srv`.",
+    "Or `X=1 /usr/bin/salt-ssh relay-1 cmd.run '/opt/bin/toon version --short'`,",
+    'or `salt-ssh \'relay*\' cmd.run "salt-ssh \'db*\' cmd.run \'toon-client up --bogus\'"`.',
+    'Not `salt-ssh \'relay*\' test.ping`, `salt-ssh cmd.run \'toon status\'`,',
+    "`salt-ssh 'relay*' extra cmd.run 'toon status'`,",
+    "or `salt-ssh 'relay*' --bogus cmd.run 'toon status'`.",
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
