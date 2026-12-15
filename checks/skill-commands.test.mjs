@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under scalingo run is read, with its flags', () => {
+  const text = [
+    'Run `scalingo --app relay run toon status --relay r`,',
+    'or `scalingo --app relay run --detached --env RELAY=prod toon-client send --amount 5`.',
+    'Or `X=1 /usr/bin/scalingo -a relay run --size M -- /opt/bin/toon version --short`,',
+    'or `scalingo --app relay run scalingo --app relay2 run toon-client up --bogus`.',
+    'Not `scalingo --app relay run`, `scalingo --app relay ps`, `scalingo run --help`,',
+    'or `scalingo --app relay run --bogus toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
