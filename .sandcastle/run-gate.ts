@@ -91,7 +91,7 @@ export function gateFromCi(ciYaml: string | null): Gate {
   (jobs[jobName]?.steps ?? []).forEach((step, index) => {
     if (typeof step.run !== 'string') return; // `uses:` — setup, not a command
     const name = typeof step.name === 'string' ? step.name : `step ${index + 1}`;
-    if (step.if !== undefined) {
+    if (step.if !== undefined && step.if !== true) {
       notes.push(`Skipped "${name}": it has an \`if:\` condition this runner cannot evaluate.`);
       return;
     }

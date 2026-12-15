@@ -57,6 +57,18 @@ test('steps that cannot be run faithfully are skipped, and the notes say which',
   assert.doesNotMatch(text, /actions\/checkout/);
 });
 
+test('a gate step with `if: true` runs, and one with `if: false` is skipped', () => {
+  const { steps, notes } = gateFromCi(
+    'jobs:\n  gate:\n    steps:\n      - name: Always\n        if: true\n        run: make check\n' +
+      '      - name: Never\n        if: false\n        run: make nope\n'
+  );
+  assert.deepEqual(
+    steps.map((s) => s.command),
+    ['make check']
+  );
+  assert.match(notes.join('\n'), /Never/);
+});
+
 test('a job called checks is the gate when there is no gate job', () => {
   const { steps } = gateFromCi('jobs:\n  checks:\n    steps:\n      - run: make check\n');
   assert.deepEqual(
