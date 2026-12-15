@@ -1,6 +1,6 @@
 ---
 name: social
-description: "Take part in a community on TOON with the social NIPs: profiles, follows, notes and threads, reactions, reposts, comments, long-form posts, wiki articles, polls, highlights, tips, classified listings, public chats, groups, communities, private messages, deletions, expiry, reports and content warnings. Says what each event holds and names no client's commands: send them with your client's sending skill (sending-with-toon-cli or sending-with-toon-client). Use when asked to post, reply, follow, react, publish or find a listing, write or look up a wiki entry, join a chat or community, or read what others wrote. Load one reference per NIP, only when needed."
+description: "Take part in a community on TOON with the social NIPs: profiles, follows, notes and threads, reactions, reposts, comments, long-form posts, calendar events and RSVPs, wiki articles, polls, highlights, tips, classified listings, public chats, groups, communities, private messages, deletions, expiry, reports and content warnings. Says what each event holds and names no client's commands: send them with your client's sending skill (sending-with-toon-cli or sending-with-toon-client). Use when asked to post, reply, follow, react, publish or find a listing, write or look up a wiki entry, schedule or invite someone to an event, answer an invitation, join a chat or community, or read what others wrote. Load one reference per NIP, only when needed."
 ---
 
 # Taking part in a community
@@ -124,6 +124,7 @@ filter to read with.
 | | 18 reposts | `references/nip-18.md` |
 | | 25 reactions | `references/nip-25.md` |
 | | 23 long-form content | `references/nip-23.md` |
+| | 52 calendar events and RSVPs | `references/nip-52.md` |
 | | 54 wiki articles (draft upstream) | `references/nip-54.md` |
 | | 88 polls | `references/nip-88.md` |
 | | 84 highlights | `references/nip-84.md` |
