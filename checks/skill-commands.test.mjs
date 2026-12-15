@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under singularity exec is read, with its flags', () => {
+  const text = [
+    'Run `singularity exec app.sif toon status --relay r`,',
+    'or `singularity exec --bind /data --pwd /work app.sif toon-client send --amount 5`.',
+    'Or `X=1 /usr/bin/singularity exec -c /opt/app.sif /opt/bin/toon version --short`,',
+    'or `singularity exec app.sif singularity exec app.sif toon-client up --bogus`.',
+    'Not `singularity exec app.sif`, `singularity exec --help`,',
+    '`singularity shell app.sif`, `singularity exec --bogus app.sif toon status`,',
+    'or `singularity exec --bind`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
