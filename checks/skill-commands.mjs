@@ -408,9 +408,11 @@ async function checkCommands(binary, version, named, flags, runHelp) {
     }
     for (let i = 0; i < command.length; i++) {
       const parent = command.slice(0, i);
-      if (!listsSubcommands((await helpFor(parent)).stdout, commandLine(parent))) break;
+      const parentHelp = await helpFor(parent);
+      if (!listsSubcommands(parentHelp.stdout + parentHelp.stderr, commandLine(parent))) break;
       const own = command.slice(0, i + 1);
-      if (namesWord((await helpFor(own)).stdout, command[i])) continue;
+      const ownHelp = await helpFor(own);
+      if (namesWord(ownHelp.stdout + ownHelp.stderr, command[i])) continue;
       reported.add(line);
       problems.push(
         `${path}: \`${line}\` is not a command of ${binary} ${version}` +
@@ -422,8 +424,10 @@ async function checkCommands(binary, version, named, flags, runHelp) {
   for (const { path, command, flag } of flags) {
     const line = commandLine(command);
     if (reported.has(line)) continue;
-    if (namesWord((await helpFor(command)).stdout, flag)) continue;
-    if (command.length > 0 && namesWord((await helpFor([])).stdout, flag)) continue;
+    const commandHelp = await helpFor(command);
+    if (namesWord(commandHelp.stdout + commandHelp.stderr, flag)) continue;
+    const topHelp = command.length > 0 ? await helpFor([]) : null;
+    if (topHelp && namesWord(topHelp.stdout + topHelp.stderr, flag)) continue;
     const consulted =
       command.length > 0 ? `neither \`${line} --help\` nor \`${binary} --help\` names it` : `\`${binary} --help\` does not name it`;
     problems.push(`${path}: \`${line} ${flag}\` is not a flag of ${binary} ${version} (${consulted})`);
