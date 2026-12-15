@@ -103,7 +103,9 @@ export function namedFlags(text, binary) {
 function namedInvocations(text, binary) {
   const prefix = `${binary} `;
   const inCode = [...inlineSpans(outsideCodeBlocks(text)), ...joinContinuations(insideCodeBlocks(text))];
-  const prose = joinContinuations(outsideCodeBlocks(text)).map((line) => line.trimStart());
+  const prose = joinContinuations(outsideCodeBlocks(text)).map((line) =>
+    line.trimStart().replace(/^(?:> ?)+/, '').trimStart(),
+  );
   return [...inCode.map(withoutComment).flatMap(shellCommands), ...prose]
     .filter((command) => command.startsWith(prefix))
     .map((command) => ownWords(command.slice(prefix.length)));
@@ -234,7 +236,9 @@ function quoteAfter(word, open) {
  * its line count: a backtick inside a code block (an `awk` or shell script) is not an inline
  * code span's, and counting it would pair every later span's backticks wrongly, so no later
  * span would be checked. A fence is indented at most three spaces, as in CommonMark; four or
- * more make an indented code block, which holds no fence.
+ * more make an indented code block, which holds no fence. A fence inside a blockquote is a
+ * fence too, and its lines are read without the `>` markers, so a command quoted that way is
+ * checked like any other code-block line; a `>` line inside a plain fence is left as it is.
  *
  * @param {string} text
  */
@@ -255,17 +259,22 @@ export function insideCodeBlocks(text) {
 /** @param {string} text */
 function splitCodeBlocks(text) {
   let fence = null;
+  let fenceQuoted = false;
   const inside = [];
   const outside = [];
   for (const line of text.split('\n')) {
-    const marker = line.match(/^ {0,3}(`{3,}|~{3,})/)?.[1];
+    const unquoted = line.replace(/^ {0,3}(?:> ?)+/, '');
+    const candidate = fence !== null && !fenceQuoted ? line : unquoted;
+    const marker = candidate.match(/^ {0,3}(`{3,}|~{3,})/)?.[1];
     if (fence === null && marker !== undefined) {
       fence = marker;
+      fenceQuoted = unquoted !== line;
     } else if (fence !== null) {
-      if (marker !== undefined && marker[0] === fence[0] && marker.length >= fence.length && line.trim() === marker) {
+      if (marker !== undefined && marker[0] === fence[0] && marker.length >= fence.length && candidate.trim() === marker) {
         fence = null;
+        fenceQuoted = false;
       } else {
-        inside.push(line);
+        inside.push(fenceQuoted ? unquoted : line);
         outside.push('');
         continue;
       }

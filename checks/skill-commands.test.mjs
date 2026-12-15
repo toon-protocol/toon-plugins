@@ -378,6 +378,32 @@ test('a `~~~` fence hides a backtick too, and a fence indented four spaces is no
   assert.equal(outsideCodeBlocks(indented), indented);
 });
 
+test('a command in a blockquote is read too, with its flags', () => {
+  const text = [
+    '> Run it:',
+    '>',
+    '> ```sh',
+    '> toon send g.toon.relay --bogus',
+    '> ```',
+    '',
+    '> toon-client channel status --bogus',
+    '> > toon version --short',
+    '> someone said toon send is the way',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--bogus' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['channel', 'status']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [{ command: ['channel', 'status'], flag: '--bogus' }]);
+
+  // A `>` line inside a plain fence is shell text, not a blockquote marker.
+  const plain = ['```', '> toon send g.toon.relay --bogus', '```'].join('\n');
+  assert.deepEqual(namedCommands(plain, 'toon'), []);
+});
+
 test('blanking fenced blocks keeps every line in its place', () => {
   const text = ['before', '```sh', 'toon send x', '```', 'after `toon y`'].join('\n');
   const blanked = outsideCodeBlocks(text);
