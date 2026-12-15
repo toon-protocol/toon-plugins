@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under ctr tasks exec is read, with its flags', () => {
+  const text = [
+    'Run `ctr tasks exec --exec-id e1 relay toon status --relay r`,',
+    'or `ctr tasks exec -t --exec-id e2 relay toon-client send --amount 5`.',
+    'Or `X=1 /usr/bin/ctr -n default tasks exec --exec-id e3 --user 0 --cwd /srv relay -- /opt/bin/toon version --short`,',
+    'or `ctr tasks exec --exec-id e4 relay ctr tasks exec --exec-id e5 other toon-client up --bogus`.',
+    'Not `ctr tasks exec --help`, `ctr tasks list`, `ctr tasks exec --exec-id e1 relay`,',
+    '`ctr tasks exec --bogus relay toon status`, or `ctr exec relay toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
