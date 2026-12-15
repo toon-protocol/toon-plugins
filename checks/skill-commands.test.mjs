@@ -285,6 +285,30 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under doctl compute ssh --ssh-command is read, with its flags', () => {
+  const text = [
+    "Run `doctl compute ssh relay-1 --ssh-command 'toon status --relay r'`,",
+    'or `doctl -t TOKEN compute ssh 12345 --ssh-user root --ssh-command "toon-client send --amount 5"`.',
+    "Or `X=1 /usr/bin/doctl compute ssh relay-1 --ssh-port 2222 --ssh-command '/opt/bin/toon version --short'`,",
+    'or `doctl compute ssh relay-1 --ssh-command "doctl compute ssh relay-2 --ssh-command \'toon-client up --bogus\'"`.',
+    'Not `doctl compute ssh relay-1`, `doctl compute droplet list`,',
+    "`doctl compute ssh --ssh-command 'toon status'`,",
+    "`doctl compute ssh relay-1 --bogus --ssh-command 'toon status'`,",
+    "or `doctl compute ssh relay-1 extra --ssh-command 'toon status'`.",
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
