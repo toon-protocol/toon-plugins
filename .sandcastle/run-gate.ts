@@ -66,6 +66,7 @@ interface CiStep {
   run?: unknown;
   uses?: unknown;
   if?: unknown;
+  shell?: unknown;
   env?: unknown;
   'working-directory'?: unknown;
 }
@@ -79,7 +80,10 @@ export function gateFromCi(ciYaml: string | null): Gate {
 
   if (ciYaml === null) return none('There is no .github/workflows/ci.yml on the base branch.');
 
-  const doc = parse(ciYaml) as { jobs?: Record<string, { steps?: CiStep[] }> } | null;
+  const doc = parse(ciYaml) as {
+    defaults?: { run?: { shell?: unknown } };
+    jobs?: Record<string, { steps?: CiStep[]; defaults?: { run?: { shell?: unknown } } }>;
+  } | null;
   const jobs = doc?.jobs ?? {};
   const jobName = GATE_JOBS.find((name) => name in jobs);
   if (!jobName) {
@@ -91,6 +95,19 @@ export function gateFromCi(ciYaml: string | null): Gate {
   (jobs[jobName]?.steps ?? []).forEach((step, index) => {
     if (typeof step.run !== 'string') return; // `uses:` — setup, not a command
     const name = typeof step.name === 'string' ? step.name : `step ${index + 1}`;
+    // A defaults.run.shell (workflow or job level) is the shell GitHub runs this step
+    // under; this runner only runs bash faithfully, so a non-bash default is a skip,
+    // not a bash run of e.g. a python script. A step's own shell: overrides the default.
+    const defaultShell =
+      step.shell === undefined
+        ? (jobs[jobName]?.defaults?.run?.shell ?? doc?.defaults?.run?.shell)
+        : undefined;
+    if (defaultShell !== undefined && defaultShell !== 'bash') {
+      notes.push(
+        `Skipped "${name}": defaults.run.shell is ${JSON.stringify(defaultShell)}, which this runner cannot run faithfully.`
+      );
+      return;
+    }
     if (step.if !== undefined) {
       notes.push(`Skipped "${name}": it has an \`if:\` condition this runner cannot evaluate.`);
       return;

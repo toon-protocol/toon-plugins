@@ -166,3 +166,22 @@ test('a step containing single quotes survives the quoting', async () => {
   assert.equal(result.failure!.exitCode, 3);
   assert.equal(result.failure!.output.trim(), "one quoted it's it's");
 });
+
+test('a non-bash defaults.run.shell skips the step instead of running it under bash', () => {
+  const { steps, notes } = gateFromCi(
+    'defaults:\n  run:\n    shell: python\njobs:\n  gate:\n    steps:\n      - name: Script\n        run: print(1)\n'
+  );
+  assert.deepEqual(steps, []);
+  assert.match(notes.join('\n'), /Script/);
+  assert.match(notes.join('\n'), /defaults\.run\.shell/);
+});
+
+test('a job-level bash defaults.run.shell still runs, and a step shell overrides the default', () => {
+  const { steps } = gateFromCi(
+    'defaults:\n  run:\n    shell: python\njobs:\n  gate:\n    defaults:\n      run:\n        shell: bash\n    steps:\n      - run: make check\n'
+  );
+  assert.deepEqual(
+    steps.map((s) => s.command),
+    ['make check']
+  );
+});
