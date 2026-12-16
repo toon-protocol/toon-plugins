@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under tini is read, with its flags', () => {
+  const text = [
+    'Run `tini -s -- toon status --relay r`,',
+    'or `tini -p SIGTERM -e 143 -- toon-client send --amount 5`.',
+    'Or `X=1 /usr/bin/tini -vv /opt/bin/toon version --short`,',
+    "or `tini -s 'tini -s toon-client up --bogus'`.",
+    'Not `tini -h toon status`, `tini -s --`,',
+    '`tini --bogus toon status`,',
+    'or `tini -p`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
