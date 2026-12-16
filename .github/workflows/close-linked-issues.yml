@@ -56,7 +56,9 @@ jobs:
           # The body's closing keywords too, since GitHub sometimes doesn't link one.
           # Only a bare `#N` counts, which means an issue in this repository.
           body=$(gh pr view "$PR" -R "$REPO" --json body --jq .body)
-          parsed=$(grep -oiE '(^|[^[:alnum:]_])(close[sd]?|fix(e[sd])?|resolve[sd]?):?[[:space:]]+#[0-9]+' <<<"$body" \
+          # A closing reference in a blockquote is quoted text, not this PR's instruction.
+          parsed=$(grep -vE '^[[:space:]]*>' <<<"$body" \
+            | grep -oiE '(^|[^[:alnum:]_])(close[sd]?|fix(e[sd])?|resolve[sd]?):?[[:space:]]+#[0-9]+' \
             | grep -oE '[0-9]+$' || true)
 
           numbers=$(printf '%s\n%s\n' "$linked" "$parsed" | grep -E '^[0-9]+$' | sort -un || true)
