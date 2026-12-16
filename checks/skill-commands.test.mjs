@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under sandbox-exec is read, with its flags', () => {
+  const text = [
+    'Run `sandbox-exec -n no-network -- toon status --relay r`,',
+    'or `sandbox-exec -f profile.sb -D HOME=/tmp toon-client send --amount 5`.',
+    "Or `X=1 /usr/bin/sandbox-exec -p '(version 1)' /opt/bin/toon version --short`,",
+    "or `sandbox-exec -n no-network 'sandbox-exec -f p.sb toon-client up --bogus'`.",
+    'Not `sandbox-exec -h toon status`, `sandbox-exec -n no-network`,',
+    '`sandbox-exec --bogus toon status`,',
+    'or `sandbox-exec -f`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
