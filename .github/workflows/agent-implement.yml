@@ -67,7 +67,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # A label event names its issue. A close, the schedule or an empty dispatch sweeps.
           ONLY: ${{ github.event.action == 'labeled' && github.event.issue.number || inputs.issue }}
-        run: .sandcastle/node_modules/.bin/tsx .sandcastle/ready-issues.ts $ONLY
+        run: .sandcastle/node_modules/.bin/tsx .sandcastle/ready-issues.ts "$ONLY"
 
   implement:
     needs: select
