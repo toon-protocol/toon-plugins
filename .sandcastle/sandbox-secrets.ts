@@ -105,9 +105,15 @@ export function sandboxSecrets(
   envFile: Record<string, string> = readSandcastleEnv()
 ): Record<string, string> {
   const env: Record<string, string> = {};
-  if (host.CLAUDE_CODE_OAUTH_TOKEN) env.CLAUDE_CODE_OAUTH_TOKEN = host.CLAUDE_CODE_OAUTH_TOKEN;
-  if (host.SANDBOX_GH_TOKEN) {
-    env.GH_TOKEN = host.SANDBOX_GH_TOKEN;
+  // A secret pasted with surrounding whitespace (or set to spaces alone) is not a credential.
+  // Untrimmed, a spaces-only SANDBOX_GH_TOKEN is truthy, so the Actions guard below never fired
+  // and the sandbox got a GH_TOKEN of spaces to fail auth with; a spaces-only Claude token was
+  // forwarded too, clobbering a real one from `.sandcastle/.env`. Trim, and treat blank as absent.
+  const claude = host.CLAUDE_CODE_OAUTH_TOKEN?.trim();
+  if (claude) env.CLAUDE_CODE_OAUTH_TOKEN = claude;
+  const sandbox = host.SANDBOX_GH_TOKEN?.trim();
+  if (sandbox) {
+    env.GH_TOKEN = sandbox;
   } else if (host.GITHUB_ACTIONS === 'true') {
     throw new Error(
       'SANDBOX_GH_TOKEN is not set. The sandbox needs its own issues-only token ' +
@@ -116,7 +122,7 @@ export function sandboxSecrets(
   } else {
     // Only a value the developer wrote into .sandcastle/.env for the sandbox.
     // An empty string still overrides sandcastle's fallback to the shell's GH_TOKEN.
-    env.GH_TOKEN = envFile.SANDBOX_GH_TOKEN || envFile.GH_TOKEN || '';
+    env.GH_TOKEN = (envFile.SANDBOX_GH_TOKEN || envFile.GH_TOKEN || '').trim();
   }
   return env;
 }

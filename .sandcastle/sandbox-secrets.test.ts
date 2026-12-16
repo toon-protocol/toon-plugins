@@ -53,3 +53,19 @@ test('off Actions, an issues-only token written in .sandcastle/.env is used', ()
   assert.equal(sandboxSecrets(host, { SANDBOX_GH_TOKEN: 'github_pat_issues_only' }).GH_TOKEN, 'github_pat_issues_only');
   assert.equal(sandboxSecrets(host, { GH_TOKEN: 'github_pat_older_setup' }).GH_TOKEN, 'github_pat_older_setup');
 });
+
+test('a whitespace-only token is no token: on Actions the run does not start', () => {
+  assert.throws(
+    () => sandboxSecrets({ GITHUB_ACTIONS: 'true', SANDBOX_GH_TOKEN: '   ' }),
+    /SANDBOX_GH_TOKEN is not set/
+  );
+});
+
+test('tokens are trimmed, and a blank Claude token does not clobber the .env one', () => {
+  const env = sandboxSecrets(
+    { GITHUB_ACTIONS: 'true', CLAUDE_CODE_OAUTH_TOKEN: '  ', SANDBOX_GH_TOKEN: ' issues-only\n' },
+    {}
+  );
+  assert.deepEqual(env, { GH_TOKEN: 'issues-only' });
+  assert.equal(sandboxSecrets({}, { GH_TOKEN: '   ' }).GH_TOKEN, '');
+});
