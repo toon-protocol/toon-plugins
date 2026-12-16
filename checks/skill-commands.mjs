@@ -234,7 +234,9 @@ function quoteAfter(word, open) {
  * its line count: a backtick inside a code block (an `awk` or shell script) is not an inline
  * code span's, and counting it would pair every later span's backticks wrongly, so no later
  * span would be checked. A fence is indented at most three spaces, as in CommonMark; four or
- * more make an indented code block, which holds no fence.
+ * more make an indented code block, which holds no fence. A backtick fence whose
+ * info string contains a backtick is no fence either, as in CommonMark: the line
+ * is a paragraph holding an inline span, and what follows it is still prose.
  *
  * @param {string} text
  */
@@ -258,7 +260,11 @@ function splitCodeBlocks(text) {
   const inside = [];
   const outside = [];
   for (const line of text.split('\n')) {
-    const marker = line.match(/^ {0,3}(`{3,}|~{3,})/)?.[1];
+    const fenceMatch = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+    const marker =
+      fenceMatch !== null && !(fenceMatch[1][0] === '`' && fenceMatch[2].includes('`'))
+        ? fenceMatch[1]
+        : undefined;
     if (fence === null && marker !== undefined) {
       fence = marker;
     } else if (fence !== null) {

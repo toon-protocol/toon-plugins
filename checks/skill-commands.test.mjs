@@ -378,6 +378,13 @@ test('a `~~~` fence hides a backtick too, and a fence indented four spaces is no
   assert.equal(outsideCodeBlocks(indented), indented);
 });
 
+test('a backtick fence whose info string contains a backtick opens no code block', () => {
+  const text = ['```toon event publish```', 'Then run `toon frobnicate`.'].join('\n');
+
+  assert.equal(outsideCodeBlocks(text), text);
+  assert.deepEqual(namedCommands(text, 'toon'), [['event', 'publish'], ['frobnicate']]);
+});
+
 test('blanking fenced blocks keeps every line in its place', () => {
   const text = ['before', '```sh', 'toon send x', '```', 'after `toon y`'].join('\n');
   const blanked = outsideCodeBlocks(text);
