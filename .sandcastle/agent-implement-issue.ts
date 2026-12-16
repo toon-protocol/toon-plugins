@@ -327,7 +327,14 @@ async function main() {
       pr = openPrFor(branch);
     }
   } finally {
-    await sandbox.close();
+    // A close failure must not mask the run's own outcome: thrown here it would replace a
+    // real error, or fail a run whose PR is already open so the labels below never move
+    // and the workflow hand-back treats the issue as failed.
+    try {
+      await sandbox.close();
+    } catch (err) {
+      console.warn(`  WARNING: closing the sandbox failed: ${(err as Error).message}`);
+    }
   }
 
   // `gh pr create` can exit 0 without a PR landing, so check from the host.
