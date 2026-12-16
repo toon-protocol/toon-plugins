@@ -459,3 +459,10 @@ test('fails with a clear message on a platform toon publishes no asset for', () 
   assert.throws(() => releasePlatform('darwin', 'x64'), /no release asset for macOS on x86_64/);
   assert.throws(() => releasePlatform('win32', 'x64'), /no release asset for win32/);
 });
+
+test('a code span does not cross a blank line into the next paragraph', () => {
+  const text = '`toon send\n\n`toon pay --bogus`';
+  assert.deepEqual(inlineSpans(text), ['toon pay --bogus']);
+  assert.deepEqual(namedCommands(text, 'toon'), [['pay']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [{ command: ['pay'], flag: '--bogus' }]);
+});

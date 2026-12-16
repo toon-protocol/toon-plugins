@@ -156,7 +156,14 @@ export function inlineSpans(text) {
     if (open === null) {
       open = run;
     } else if (run[0].length === open[0].length) {
-      const body = text.slice(open.index + open[0].length, run.index).replace(/\n/g, ' ');
+      const raw = text.slice(open.index + open[0].length, run.index);
+      // A code span cannot cross a blank line: that ends the paragraph, so the
+      // opening run was literal text and this run opens a span of its own.
+      if (/\n[ \t]*\n/.test(raw)) {
+        open = run;
+        continue;
+      }
+      const body = raw.replace(/\n/g, ' ');
       spans.push(/^ .* $/.test(body) && body.trim() !== '' ? body.slice(1, -1) : body);
       open = null;
     }
