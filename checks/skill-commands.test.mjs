@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under softlimit is read, with its flags', () => {
+  const text = [
+    'Run `softlimit -m 67108864 toon status --relay r`,',
+    'or `softlimit -o 64 -p 32 toon-client send --amount 5`.',
+    'Or `X=1 /usr/bin/softlimit -s67108864 /opt/bin/toon version --short`,',
+    "or `softlimit -t 60 'softlimit -t 60 toon-client up --bogus'`.",
+    'Not `softlimit --help toon status`, `softlimit -m 67108864`,',
+    '`softlimit --bogus toon status`,',
+    'or `softlimit -m`.'
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
