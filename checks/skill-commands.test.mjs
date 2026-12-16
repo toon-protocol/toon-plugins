@@ -365,6 +365,21 @@ test('a flag on the bare binary that its help lacks fails, naming only that help
   ]);
 });
 
+test('the same unknown command or flag named twice in one file is one problem, not two', async () => {
+  const root = repo({
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md': sendingWithToonCli(
+      'Run `toon frobnicate`, not `toon frobnicate`. Pass `toon send --frob` or `toon send --frob`.',
+    ),
+  });
+  const { runHelp } = binaries('toon@0.3.0 send');
+
+  const problems = await checkRepo(root, runHelp);
+
+  assert.equal(problems.length, 2);
+  assert.match(problems[0], /`toon frobnicate` is not a command/);
+  assert.match(problems[1], /`toon send --frob` is not a flag/);
+});
+
 test('a `~~~` fence hides a backtick too, and a fence indented four spaces is not one', () => {
   const text = [
     '~~~',

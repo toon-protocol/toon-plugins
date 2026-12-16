@@ -363,7 +363,10 @@ export async function checkRepo(root, runHelp) {
       }
     }
   }
-  return problems;
+  // The same command or flag named twice in one file is one problem, not two: the lines
+  // carry no line number, so a repeat says nothing the first line did not, and the count
+  // the check prints would claim more failing commands than there are.
+  return [...new Set(problems)];
 }
 
 /**
