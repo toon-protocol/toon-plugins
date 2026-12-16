@@ -98,6 +98,17 @@ test('a GitHub expression in env or working-directory skips the step too', () =>
   assert.match(notes.join('\n'), /Secretive/);
 });
 
+test('a step declaring a shell other than bash is skipped, not run under bash', () => {
+  const { steps, notes } = gateFromCi(
+    'jobs:\n  gate:\n    steps:\n      - name: Py\n        shell: python\n        run: print(1)\n      - name: Sh\n        shell: bash\n        run: make check\n'
+  );
+  assert.deepEqual(
+    steps.map((s) => s.command),
+    ['make check']
+  );
+  assert.match(notes.join('\n'), /Py/);
+});
+
 test('the expression note names the expression syntax literally', () => {
   const { notes } = gateFromCi('jobs:\n  gate:\n    steps:\n      - run: echo ${{ x }}\n');
   assert.match(notes.join('\n'), /a \$\{\{ \}\} expression/);

@@ -11,7 +11,7 @@
 //   - the gate job is the job named `gate`, else the job named `checks`;
 //   - `uses:` steps (checkout, toolchain setup, caches) are not commands and are left
 //     out, because the sandbox image is its own environment;
-//   - a step this runner cannot run faithfully (an `if:` condition, or a `${{ }}`
+//   - a step this runner cannot run faithfully (an `if:` condition, a `shell:` other than bash, or a `${{ }}`
 //     expression) is skipped, and the skip is reported, never silent;
 //   - `working-directory:` and `env:` on a step are applied to it.
 //
@@ -64,6 +64,7 @@ const shellQuote = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'
 interface CiStep {
   name?: unknown;
   run?: unknown;
+  shell?: unknown;
   uses?: unknown;
   if?: unknown;
   env?: unknown;
@@ -91,6 +92,12 @@ export function gateFromCi(ciYaml: string | null): Gate {
   (jobs[jobName]?.steps ?? []).forEach((step, index) => {
     if (typeof step.run !== 'string') return; // `uses:` — setup, not a command
     const name = typeof step.name === 'string' ? step.name : `step ${index + 1}`;
+    if (step.shell !== undefined && step.shell !== 'bash') {
+      notes.push(
+        `Skipped "${name}": it declares a \`shell:\` this runner cannot run faithfully (it runs steps under bash).`
+      );
+      return;
+    }
     if (step.if !== undefined) {
       notes.push(`Skipped "${name}": it has an \`if:\` condition this runner cannot evaluate.`);
       return;
