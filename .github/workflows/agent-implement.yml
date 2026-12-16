@@ -227,7 +227,7 @@ jobs:
               (re.compile(r"-----BEGIN[^-]*PRIVATE KEY-----.*?-----END[^-]*PRIVATE KEY-----",
                           re.DOTALL), "***REDACTED***"),
               (re.compile(
-                  r"((?:private[_\-]?key|secret[_\-]?key|signer[_\-]?key|priv[_\-]?key|keyId)"
+                  r"((?:private[_\-]?key|secret[_\-]?key|signer[_\-]?key|signing[ _\-]?key|priv[_\-]?key|keyId|seed(?: phrase)?|mnemonic)"
                   r"[\"'\s:=]{0,6})(?:0x)?[0-9a-fA-F]{64}",
                   re.IGNORECASE,
                ), r"\1***REDACTED***"),
