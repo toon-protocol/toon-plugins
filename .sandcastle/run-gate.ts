@@ -13,7 +13,9 @@
 //     out, because the sandbox image is its own environment;
 //   - a step this runner cannot run faithfully (an `if:` condition, or a `${{ }}`
 //     expression) is skipped, and the skip is reported, never silent;
-//   - `working-directory:` and `env:` on a step are applied to it.
+//   - `working-directory:` and `env:` on a step are applied to it, and so is the `env:`
+ *     GitHub would inherit into it from the workflow and the job (step wins
+ *     over job wins over workflow, as on Actions).
 //
 // When there is no ci.yml, or no gate job in it, or no runnable step, THE GATE RUNS
 // NOTHING and says so in the log. That is the honest state of a repository with no CI,
@@ -79,12 +81,22 @@ export function gateFromCi(ciYaml: string | null): Gate {
 
   if (ciYaml === null) return none('There is no .github/workflows/ci.yml on the base branch.');
 
-  const doc = parse(ciYaml) as { jobs?: Record<string, { steps?: CiStep[] }> } | null;
+  const doc = parse(ciYaml) as {
+    env?: unknown;
+    jobs?: Record<string, { env?: unknown; steps?: CiStep[] }>;
+  } | null;
   const jobs = doc?.jobs ?? {};
   const jobName = GATE_JOBS.find((name) => name in jobs);
   if (!jobName) {
     return none('ci.yml has no `gate` or `checks` job.');
   }
+  // GitHub inherits workflow env into every job and job env into every step.
+  // Dropping them ran the gate under a different environment than CI: a step
+  // reading $MODE saw it empty here and set there.
+  const inheritedEnv = {
+    ...((doc?.env ?? {}) as Record<string, unknown>),
+    ...((jobs[jobName]?.env ?? {}) as Record<string, unknown>),
+  };
 
   const steps: GateStep[] = [];
   const notes: string[] = [];
@@ -95,12 +107,15 @@ export function gateFromCi(ciYaml: string | null): Gate {
       notes.push(`Skipped "${name}": it has an \`if:\` condition this runner cannot evaluate.`);
       return;
     }
-    if (JSON.stringify(step).includes('${{')) {
+    if (JSON.stringify({ ...inheritedEnv, ...step }).includes('${{')) {
       notes.push(`Skipped "${name}": it uses a \${{ }} expression this runner cannot evaluate.`);
       return;
     }
     let command = step.run.replace(/\n$/, '');
-    const env = Object.entries((step.env ?? {}) as Record<string, unknown>);
+    const env = Object.entries({
+      ...inheritedEnv,
+      ...((step.env ?? {}) as Record<string, unknown>),
+    });
     if (env.length > 0) {
       command = `export ${env.map(([k, v]) => `${k}=${shellQuote(String(v))}`).join(' ')} && ${command}`;
     }

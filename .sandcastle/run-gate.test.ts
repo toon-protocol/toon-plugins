@@ -166,3 +166,35 @@ test('a step containing single quotes survives the quoting', async () => {
   assert.equal(result.failure!.exitCode, 3);
   assert.equal(result.failure!.output.trim(), "one quoted it's it's");
 });
+
+test('workflow and job env are inherited into gate steps, step env winning', () => {
+  const { steps } = gateFromCi(
+    [
+      'env:',
+      "  MODE: workflow",
+      "  TOP: '1'",
+      'jobs:',
+      '  gate:',
+      '    env:',
+      "      MODE: job",
+      '    steps:',
+      '      - run: make check',
+      '      - env:',
+      "          MODE: step",
+      '        run: make other',
+      '',
+    ].join('\n')
+  );
+  assert.deepEqual(
+    steps.map((s) => s.command),
+    ["export MODE='job' TOP='1' && make check", "export MODE='step' TOP='1' && make other"]
+  );
+});
+
+test('a GitHub expression in inherited env skips the step too', () => {
+  const { steps, notes } = gateFromCi(
+    'env:\n  T: ${{ secrets.T }}\njobs:\n  gate:\n    steps:\n      - name: Inherited\n        run: make\n'
+  );
+  assert.deepEqual(steps, []);
+  assert.match(notes.join('\n'), /Inherited/);
+});
