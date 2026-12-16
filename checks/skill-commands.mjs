@@ -102,11 +102,43 @@ export function namedFlags(text, binary) {
  */
 function namedInvocations(text, binary) {
   const prefix = `${binary} `;
-  const inCode = [...inlineSpans(outsideCodeBlocks(text)), ...joinContinuations(insideCodeBlocks(text))];
-  const prose = joinContinuations(outsideCodeBlocks(text)).map((line) => line.trimStart());
+  const outside = withoutHtmlComments(outsideCodeBlocks(text));
+  const inCode = [...inlineSpans(outside), ...joinContinuations(insideCodeBlocks(text))];
+  const prose = joinContinuations(outside).map((line) => line.trimStart());
   return [...inCode.map(withoutComment).flatMap(shellCommands), ...prose]
     .filter((command) => command.startsWith(prefix))
     .map((command) => ownWords(command.slice(prefix.length)));
+}
+
+/**
+ * `text` with its HTML comments blanked, keeping every line in its place: a command a
+ * skill retired into `<!-- ... -->` is not one it names, and the rendered skill does not
+ * show it. A comment marker inside an inline code span is literal text there, so it
+ * starts no comment. An unterminated comment runs to the end, as it renders.
+ *
+ * @param {string} text
+ */
+function withoutHtmlComments(text) {
+  let blanked = '';
+  let open = null;
+  for (let i = 0; i < text.length; ) {
+    if (open === null && text.startsWith('<!--', i)) {
+      const end = text.indexOf('-->', i + 4);
+      const comment = end === -1 ? text.slice(i) : text.slice(i, end + 3);
+      blanked += comment.replace(/[^\n]/g, ' ');
+      i += comment.length;
+    } else if (text[i] === '`') {
+      const run = /^`+/.exec(text.slice(i))[0];
+      if (open === null) open = run.length;
+      else if (run.length === open) open = null;
+      blanked += run;
+      i += run.length;
+    } else {
+      blanked += text[i];
+      i += 1;
+    }
+  }
+  return blanked;
 }
 
 /**

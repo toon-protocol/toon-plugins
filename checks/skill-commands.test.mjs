@@ -291,6 +291,24 @@ test('prose is not split at a shell operator, only spans and code-block lines ar
   assert.deepEqual(namedCommands(text, 'toon'), []);
 });
 
+test('a command retired into an HTML comment is not named, but one after it is', () => {
+  const text = [
+    'Run `toon send --real` now.',
+    '<!-- retired: `toon bogus --nope` -->',
+    '<!--',
+    '`toon also-bogus --nope`',
+    '-->',
+    'Then `toon recv --real` again.',
+    'Write `<!--` to open a comment and `-->` to close it.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['recv']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--real' },
+    { command: ['recv'], flag: '--real' },
+  ]);
+});
+
 test('a double-backtick span is one span, and a flag before a full stop or comma is still a flag', () => {
   const text = 'Use ``toon send `r` --max-fee 3`` here, then `toon-client send g.r --json`, or `toon-client send g.r --json.`';
 
