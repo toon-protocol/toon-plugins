@@ -129,15 +129,46 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`. An operator
+ * inside quotes is part of the argument, not a separator: `toon send "a|b" --flag` is one
+ * command, and its flag is still the command's.
  *
  * @param {string} line
  * @returns {string[]}
  */
 function shellCommands(line) {
-  return line
-    .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+  const commands = [];
+  let quote = null;
+  let start = 0;
+  for (let i = 0; i < line.length; i += 1) {
+    const char = line[i];
+    if (quote !== "'" && char === '\\') {
+      i += 1;
+      continue;
+    }
+    if (quote === null && (char === "'" || char === '"')) {
+      quote = char;
+      continue;
+    }
+    if (char === quote) {
+      quote = null;
+      continue;
+    }
+    if (quote !== null) continue;
+    const two = line.slice(i, i + 2);
+    if (two === '||' || two === '&&' || two === '$(') {
+      commands.push(line.slice(start, i));
+      i += 1;
+      start = i + 1;
+    } else if ('|&;()'.includes(char)) {
+      commands.push(line.slice(start, i));
+      start = i + 1;
+    }
+  }
+  commands.push(line.slice(start));
+  return commands.map((command) =>
+    command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '')
+  );
 }
 
 /**
@@ -199,9 +230,21 @@ function ownWords(rest) {
   let quote = null;
   for (const word of rest.split(/\s+/).filter(Boolean)) {
     if (quote === null && word.startsWith('#')) break;
+    const quoteBefore = quote;
     quote = quoteAfter(word, quote);
     if (word === '--') break;
-    const operator = word.search(/[|&;)]/);
+    let operator = -1;
+    let scanQuote = quoteBefore;
+    for (let i = 0; i < word.length; i += 1) {
+      const char = word[i];
+      if (scanQuote !== "'" && char === '\\') i += 1;
+      else if (scanQuote === null && (char === "'" || char === '"')) scanQuote = char;
+      else if (char === scanQuote) scanQuote = null;
+      else if (scanQuote === null && '|&;)'.includes(char)) {
+        operator = i;
+        break;
+      }
+    }
     if (operator === -1) {
       words.push(word);
       continue;
