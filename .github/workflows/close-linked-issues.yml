@@ -56,6 +56,9 @@ jobs:
           # The body's closing keywords too, since GitHub sometimes doesn't link one.
           # Only a bare `#N` counts, which means an issue in this repository.
           body=$(gh pr view "$PR" -R "$REPO" --json body --jq .body)
+          # An HTML comment is not rendered and GitHub links nothing in it, so a
+          # closing keyword quoted in one (a template example) closes nothing.
+          body=$(printf '%s' "$body" | perl -0777 -pe 's/<!--.*?-->//gs; s/<!--.*\z//s')
           parsed=$(grep -oiE '(^|[^[:alnum:]_])(close[sd]?|fix(e[sd])?|resolve[sd]?):?[[:space:]]+#[0-9]+' <<<"$body" \
             | grep -oE '[0-9]+$' || true)
 
