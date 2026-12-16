@@ -526,10 +526,13 @@ export function pinnedSha256(pins, version, asset) {
         ` that asset of toon_cli v${version} (see the top of checks/skill-commands.mjs).`,
     );
   }
-  if (!/^[0-9a-f]{64}$/.test(sha256)) {
+  // A digest copied in upper case, or with stray whitespace around it, is the same
+  // SHA-256; the archive's computed digest is lower-case hex, so normalize to that.
+  const normalized = typeof sha256 === 'string' ? sha256.trim().toLowerCase() : '';
+  if (!/^[0-9a-f]{64}$/.test(normalized)) {
     throw new Error(`checks/client-pins.json: the entry for ${asset} is not a SHA-256.`);
   }
-  return sha256;
+  return normalized;
 }
 
 /**

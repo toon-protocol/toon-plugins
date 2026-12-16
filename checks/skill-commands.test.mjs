@@ -389,6 +389,14 @@ test('a toon_cli archive runs only when its SHA-256 is pinned in this repository
   const pins = { toon: { '0.6.0': { 'toon-v0.6.0-linux-x86_64.tar.gz': 'ab'.repeat(32) } } };
 
   assert.equal(pinnedSha256(pins, '0.6.0', 'toon-v0.6.0-linux-x86_64.tar.gz'), 'ab'.repeat(32));
+  assert.equal(
+    pinnedSha256(
+      { toon: { '0.6.0': { 'toon-v0.6.0-linux-x86_64.tar.gz': ` ${'AB'.repeat(32)} ` } } },
+      '0.6.0',
+      'toon-v0.6.0-linux-x86_64.tar.gz',
+    ),
+    'ab'.repeat(32),
+  );
   assert.throws(() => pinnedSha256(pins, '0.6.0', 'toon-v0.6.0-linux-aarch64.tar.gz'), /no SHA-256 for toon-v0\.6\.0-linux-aarch64\.tar\.gz/);
   assert.throws(() => pinnedSha256(pins, '0.7.0', 'toon-v0.7.0-linux-x86_64.tar.gz'), /checks\/client-pins\.json/);
   assert.throws(
