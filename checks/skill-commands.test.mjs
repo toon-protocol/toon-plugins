@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under hwloc-bind is read, with its flags', () => {
+  const text = [
+    'Run `hwloc-bind package:1.pu:0 -- toon status --relay r`,',
+    'or `hwloc-bind --no-smt package:0 -- toon-client send --amount 5`.',
+    "Or `X=1 /usr/bin/hwloc-bind --strict --cpubind pu:0 --membind pu:0 -- /opt/bin/toon version --short`,",
+    "or `hwloc-bind pu:0 -- 'hwloc-bind pu:1 -- toon-client up --bogus'`.",
+    'Not `hwloc-bind --get pu:0 -- toon status`, `hwloc-bind pu:0 toon status`,',
+    '`hwloc-bind --bogus pu:0 -- toon status`,',
+    'or `hwloc-bind --restrict`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
