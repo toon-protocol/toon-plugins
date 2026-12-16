@@ -102,7 +102,7 @@ export function gateFromCi(ciYaml: string | null): Gate {
     let command = step.run.replace(/\n$/, '');
     const env = Object.entries((step.env ?? {}) as Record<string, unknown>);
     if (env.length > 0) {
-      command = `export ${env.map(([k, v]) => `${k}=${shellQuote(String(v))}`).join(' ')} && ${command}`;
+      command = `export ${env.map(([k, v]) => `${k}=${shellQuote(v == null ? '' : String(v))}`).join(' ')} && ${command}`;
     }
     if (typeof step['working-directory'] === 'string') {
       command = `cd ${shellQuote(step['working-directory'])} && ${command}`;

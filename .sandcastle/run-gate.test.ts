@@ -65,6 +65,16 @@ test('a job called checks is the gate when there is no gate job', () => {
   );
 });
 
+test('an env value left blank in ci.yml exports empty, not the string "null"', () => {
+  const { steps } = gateFromCi(
+    'jobs:\n  gate:\n    steps:\n      - env:\n          FOO:\n        run: make\n'
+  );
+  assert.deepEqual(
+    steps.map((s) => s.command),
+    ["export FOO='' && make"]
+  );
+});
+
 test('no ci.yml: the gate runs nothing, and says so', () => {
   const { steps, notes } = gateFromCi(null);
   assert.deepEqual(steps, []);
