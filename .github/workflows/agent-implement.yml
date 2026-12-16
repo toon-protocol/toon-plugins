@@ -237,7 +237,10 @@ jobs:
           # by the 12-word rule.
           for n in (24, 21, 18, 15, 12):
               patterns.append((
-                  re.compile(r"(?<![A-Za-z0-9'\-])(?:[a-z]{3,8}[ \n]+){%d}[a-z]{3,8}(?![A-Za-z0-9'\-])"
+                  # Separators a log actually emits, not just spaces: tabs,
+                  # comma/semicolon/pipe lists, and quoted JSON/Python lists
+                  # (["word","word",...]) all carry the same phrase.
+                  re.compile(r"(?:(?<![A-Za-z0-9'\-])|(?<=\[')|(?<=\[\"))(?:[a-z]{3,8}(?:['\"][ \t]*,[ \t]*['\"]|[ \t\r\n,;|]+)){%d}[a-z]{3,8}(?:(?![A-Za-z0-9'\-])|(?=['\"]\]))"
                              % (n - 1)),
                   "***REDACTED***",
               ))
