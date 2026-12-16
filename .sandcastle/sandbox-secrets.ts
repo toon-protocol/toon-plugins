@@ -78,6 +78,10 @@ export function readSandcastleEnv(repoDir: string = process.cwd()): Record<strin
     const eq = trimmed.indexOf('=');
     if (eq === -1) continue;
     let value = trimmed.slice(eq + 1).trim();
+    // An unquoted value that starts with `#` is a comment, not a value:
+    // `SANDBOX_GH_TOKEN=# fill me in` sets nothing, so the placeholder text
+    // must not be forwarded as the token itself. A quoted `#...` is a value.
+    if (value.startsWith('#')) value = '';
     if (value.length >= 2 && (value[0] === '"' || value[0] === "'") && value.at(-1) === value[0]) {
       value = value.slice(1, -1);
     }
