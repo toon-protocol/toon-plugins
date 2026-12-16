@@ -285,6 +285,15 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a backslash-escaped binary still names its command and flags', () => {
+  const text = ['```sh', '\\toon send g.toon.relay --bogus', 'echo ok && \\toon-client send g.r --json', '```'].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [{ command: ['send'], flag: '--bogus' }]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [{ command: ['send'], flag: '--json' }]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 

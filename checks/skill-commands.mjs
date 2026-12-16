@@ -137,7 +137,14 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      command
+        .trimStart()
+        .replace(/^(?:(?:do|then|else|time|!)\s+)+/, '')
+        // `\toon send` runs toon: a backslash before the binary is shell quoting, not part
+        // of the name, so the command after it is still the skill's.
+        .replace(/^\\(?=[A-Za-z])/, ''),
+    );
 }
 
 /**
