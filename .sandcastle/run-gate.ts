@@ -102,10 +102,14 @@ export function gateFromCi(ciYaml: string | null): Gate {
     let command = step.run.replace(/\n$/, '');
     const env = Object.entries((step.env ?? {}) as Record<string, unknown>);
     if (env.length > 0) {
-      command = `export ${env.map(([k, v]) => `${k}=${shellQuote(String(v))}`).join(' ')} && ${command}`;
+      // Prefixes go on their own lines, not joined with `&&`: in a multiline `run:`,
+      // `cd '<missing>' && first` failing does not trip `bash -e` (it is part of an
+      // AND list), so the later lines would run in the wrong directory and the
+      // step could still exit 0. A prefix on its own line fails the step.
+      command = `export ${env.map(([k, v]) => `${k}=${shellQuote(String(v))}`).join(' ')}\n${command}`;
     }
     if (typeof step['working-directory'] === 'string') {
-      command = `cd ${shellQuote(step['working-directory'])} && ${command}`;
+      command = `cd ${shellQuote(step['working-directory'])}\n${command}`;
     }
     steps.push({ name, command });
   });

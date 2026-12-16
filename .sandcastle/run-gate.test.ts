@@ -43,7 +43,7 @@ test('a gate job in ci.yml becomes the gate: its run steps, in order', () => {
     [
       'npm ci',
       'npm run lint\nnpm test',
-      "cd 'web' && export CI='true' NAME='it'\\''s' && npm run build",
+      "cd 'web'\nexport CI='true' NAME='it'\\''s'\nnpm run build",
     ]
   );
   assert.equal(steps[0]!.name, 'Install');
@@ -165,4 +165,16 @@ test('a step containing single quotes survives the quoting', async () => {
   );
   assert.equal(result.failure!.exitCode, 3);
   assert.equal(result.failure!.output.trim(), "one quoted it's it's");
+});
+
+test('a multiline step with a missing working-directory fails, later lines do not run', async () => {
+  // With `cd '<dir>' && <first line>` the failed cd is part of an AND list, so
+  // `bash -e` does not stop the step: the remaining lines run in the wrong
+  // directory and the gate can pass. The cd must be on its own line.
+  const { steps } = gateFromCi(
+    'jobs:\n  gate:\n    steps:\n      - working-directory: no-such-dir-xyz\n        run: |\n          echo first-line\n          echo second-line\n'
+  );
+  const result = await quietly(() => runGate(dashLikeSandbox(tmpdir()), steps));
+  assert.equal(result.passed, false);
+  assert.doesNotMatch(result.failure!.output, /second-line/);
 });
