@@ -124,7 +124,9 @@ function reasonToSkip(issue: IssueFacts): string | null {
 function candidates(): number[] {
   const only = process.argv[2]?.trim();
   if (only) {
-    if (!/^\d+$/.test(only))
+    // Issue numbers start at 1 and fit GitHub's GraphQL Int. `0` used to pass, the query then
+    // returned a null issue, and the sweep died dereferencing it instead of naming the bad input.
+    if (!/^[1-9]\d*$/.test(only) || Number(only) > 2147483647)
       throw new Error(`Expected an issue number, got ${JSON.stringify(only)}.`);
     return [Number(only)];
   }

@@ -40,9 +40,12 @@ import { fixPrompt, loadGate, runGate } from './run-gate.ts';
 
 const issueNumber: string = (() => {
   const value = process.env.SANDCASTLE_ISSUE_NUMBER?.trim();
-  if (!value || !/^\d+$/.test(value)) {
+  // The same shape ready-issues.ts accepts: no 0 (there is no such issue) and no leading zeros,
+  // which named a different branch (`sandcastle/issue-00123`) than the one ready-issues checks
+  // for an open PR (`sandcastle/issue-123`), so a rerun could open a second PR for one issue.
+  if (!value || !/^[1-9]\d*$/.test(value) || Number(value) > 2147483647) {
     throw new Error(
-      'SANDCASTLE_ISSUE_NUMBER must be set to a numeric issue number ' +
+      'SANDCASTLE_ISSUE_NUMBER must be set to a positive issue number ' +
         `(got: ${JSON.stringify(process.env.SANDCASTLE_ISSUE_NUMBER)}).`
     );
   }
