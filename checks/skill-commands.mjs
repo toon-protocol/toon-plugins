@@ -104,7 +104,10 @@ function namedInvocations(text, binary) {
   const prefix = `${binary} `;
   const inCode = [...inlineSpans(outsideCodeBlocks(text)), ...joinContinuations(insideCodeBlocks(text))];
   const prose = joinContinuations(outsideCodeBlocks(text)).map((line) => line.trimStart());
+  // A quoted binary (`"toon" send`) is the same command to the shell as the bare word.
+  const unquoted = (command) => command.replace(new RegExp(`^(['"])${binary}\\1 `), prefix);
   return [...inCode.map(withoutComment).flatMap(shellCommands), ...prose]
+    .map(unquoted)
     .filter((command) => command.startsWith(prefix))
     .map((command) => ownWords(command.slice(prefix.length)));
 }

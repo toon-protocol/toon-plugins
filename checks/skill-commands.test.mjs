@@ -74,6 +74,16 @@ test('collects inline code spans and code-block lines that start with the binary
   assert.deepEqual(namedCommands(text, 'toon-client'), [['send']]);
 });
 
+test('a quoted binary names the same command and flags as the bare word', () => {
+  const text = ['Run `"toon" send --bogus` or', '', '```sh', "'toon' channel open --bogus", '```'].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['channel', 'open']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--bogus' },
+    { command: ['channel', 'open'], flag: '--bogus' },
+  ]);
+});
+
 test('reads the lowest version of a range from a skill\'s frontmatter', () => {
   assert.equal(lowestVersion(skill('toon_cli', '>=0.3, <0.4'), 'toon_cli'), '0.3.0');
   assert.equal(lowestVersion(skill('toon-client', '>=5.0.2, <6'), 'toon-client'), '5.0.2');
