@@ -225,21 +225,27 @@ async function main() {
       promptArgs: { ISSUE_URL: issue.url, ISSUE_NUMBER: issueNumber, BRANCH: branch },
     });
 
-    // A session that stops blocked has explained why on the issue. Ending here keeps
-    // the runner from starting nine more sessions that hit the same blocker and post
-    // the same comment (toon-protocol/slop_machine#37 did exactly that).
-    if (implement.completionSignal === '<promise>BLOCKED</promise>') {
-      throw new Error(
-        'The implement session stopped blocked. It explained why in a comment on the issue.'
-      );
-    }
-
     // What matters is whether the branch has work on it, not whether this session
     // added any. A rerun of an issue whose earlier run committed the implementation
     // and then failed later finds nothing left to do, and should go on to review,
     // gate and PR rather than fail (toon-protocol/connector#1436).
     const ahead = await sandbox.exec(`git rev-list --count ${BASE}..HEAD`);
     const commitsOnBranch = ahead.exitCode === 0 ? Number(ahead.stdout.trim()) : NaN;
+
+    // A session that stops blocked has explained why on the issue. Ending here keeps
+    // the runner from starting nine more sessions that hit the same blocker and post
+    // the same comment (toon-protocol/slop_machine#37 did exactly that). Publish any
+    // commits it did make first: the sandbox is closed on the way out, and the
+    // workflow's failure comment tells a human the committed work is on the branch.
+    if (implement.completionSignal === '<promise>BLOCKED</promise>') {
+      if (commitsOnBranch > 0) {
+        await pushBranch(sandbox, 'push:blocked', { bestEffort: true });
+      }
+      throw new Error(
+        'The implement session stopped blocked. It explained why in a comment on the issue.'
+      );
+    }
+
     if (!(commitsOnBranch > 0)) {
       throw new Error(
         `'${branch}' has no commits ahead of ${BASE}. If the implement session hit a ` +
