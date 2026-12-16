@@ -122,6 +122,19 @@ export function gateFromCi(ciYaml: string | null): Gate {
  */
 export async function loadGate(sandbox: Sandbox, base: string): Promise<Gate> {
   const shown = await sandbox.exec(`git show ${base}:.github/workflows/ci.yml`);
+  // Only "the file is not on the base branch" means there is no gate. Any
+  // other git failure (not a repository, dubious ownership, a bad base ref)
+  // must not read as an empty gate that passes: that would open the PR with
+  // nothing checked, exactly what a broken ci.yml already refuses to do.
+  if (
+    shown.exitCode !== 0 &&
+    !/does not exist in|exists on disk, but not in/.test(shown.stderr)
+  ) {
+    throw new Error(
+      `could not read .github/workflows/ci.yml from ${base}: ` +
+        `git show exited ${shown.exitCode}: ${shown.stderr.trim()}`
+    );
+  }
   const gate = gateFromCi(shown.exitCode === 0 ? shown.stdout : null);
   for (const note of gate.notes) console.log(`  [gate] NOTE: ${note}`);
   return gate;

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
-import { gateFromCi, runGate } from './run-gate.ts';
+import { gateFromCi, loadGate, runGate } from './run-gate.ts';
 
 const CI = `
 name: CI
@@ -165,4 +165,38 @@ test('a step containing single quotes survives the quoting', async () => {
   );
   assert.equal(result.failure!.exitCode, 3);
   assert.equal(result.failure!.output.trim(), "one quoted it's it's");
+});
+
+const gitShowSandbox = (result: { exitCode: number; stdout: string; stderr: string }) =>
+  ({ exec: async () => result }) as unknown as Parameters<typeof loadGate>[0];
+
+test('loadGate: ci.yml absent from the base branch is an empty gate, said out loud', async () => {
+  const gate = await quietly(() =>
+    loadGate(
+      gitShowSandbox({
+        exitCode: 128,
+        stdout: '',
+        stderr: "fatal: path '.github/workflows/ci.yml' does not exist in 'main'",
+      }),
+      'main'
+    )
+  );
+  assert.deepEqual(gate.steps, []);
+  assert.match(gate.notes.join('\n'), /nothing/i);
+});
+
+test('loadGate: a git failure that is not a missing ci.yml is an error, not an empty gate', async () => {
+  await assert.rejects(
+    quietly(() =>
+      loadGate(
+        gitShowSandbox({
+          exitCode: 128,
+          stdout: '',
+          stderr: "fatal: detected dubious ownership in repository at '/work'",
+        }),
+        'main'
+      )
+    ),
+    /could not read \.github\/workflows\/ci\.yml from main/
+  );
 });
