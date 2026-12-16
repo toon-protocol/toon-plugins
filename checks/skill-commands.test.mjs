@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under chpst is read, with its flags', () => {
+  const text = [
+    'Run `chpst -u app toon status --relay r`,',
+    'or `chpst -e /etc/toon-env -P toon-client send --amount 5`.',
+    'Or `X=1 /usr/bin/chpst -u app:staff -/ /srv/toon /opt/bin/toon version --short`,',
+    "or `chpst -u app 'chpst -u app toon-client up --bogus'`.",
+    'Not `chpst --help toon status`, `chpst -u app`,',
+    '`chpst --bogus app toon status`,',
+    'or `chpst -u app -- toon status`.'
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
