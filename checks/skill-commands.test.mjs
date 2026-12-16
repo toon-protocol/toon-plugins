@@ -302,6 +302,12 @@ test('a double-backtick span is one span, and a flag before a full stop or comma
   ]);
 });
 
+test('a command before a full stop or comma is still a command, so it is checked', () => {
+  const text = 'Run `toon send.` first, then `toon channel open,` and `toon event publish:`.';
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['channel', 'open'], ['event', 'publish']]);
+});
+
 test('a flag on a line continued with a backslash is the command\'s', () => {
   const text = ['```sh', 'toon send <to> \\', '  --max-fee 3 \\', '  --relay r', '```'].join('\n');
 

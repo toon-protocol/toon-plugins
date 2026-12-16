@@ -284,8 +284,11 @@ function splitCodeBlocks(text) {
 function commandPath(rest) {
   const path = [];
   for (const word of rest.split(/\s+/).filter(Boolean)) {
-    if (!/^[a-z-]+$/.test(word) || word.startsWith('-')) break;
-    path.push(word);
+    // A command before a full stop or comma in a span is still that command, as a flag is:
+    // `toon send.` names `send`, and `toon channel open,` names `channel open`.
+    const bare = word.replace(/[.,:]+$/, '');
+    if (!/^[a-z-]+$/.test(bare) || bare.startsWith('-')) break;
+    path.push(bare);
   }
   return path;
 }
