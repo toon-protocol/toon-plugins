@@ -68,8 +68,13 @@ export function readSandcastleEnv(repoDir: string = process.cwd()): Record<strin
   let content: string;
   try {
     content = readFileSync(join(repoDir, '.sandcastle', '.env'), 'utf8');
-  } catch {
-    return {};
+  } catch (err) {
+    // Only a missing file reads as an empty env. A `.env` that exists but cannot
+    // be read (permissions, a directory where the file should be) is a setup
+    // error: swallowing it would silently forward an empty GH_TOKEN and the
+    // sandbox would start unauthenticated with nothing saying why.
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return {};
+    throw err;
   }
   const vars: Record<string, string> = {};
   for (const line of content.split('\n')) {
