@@ -285,6 +285,23 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command behind environment assignments is read too, with its own flags', () => {
+  const text = [
+    "Run `RELAY=wss://relay.example toon send --bogus` or `FOO='a b' BAR=2 toon channel open --force`.",
+    '',
+    '```',
+    'echo ok && FOO=1 toon version --short',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['channel', 'open'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--bogus' },
+    { command: ['channel', 'open'], flag: '--force' },
+    { command: ['version'], flag: '--short' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
