@@ -79,7 +79,9 @@ function facts(number: number): IssueFacts {
 function blockersInBody(body: string): number[] {
   const section = /^##\s+Blocked by\s*$([\s\S]*?)(?=^##\s|(?![\s\S]))/im.exec(body);
   if (!section) return [];
-  return [...section[1]!.matchAll(/(?<![\w/])#(\d+)\b/g)].map((m) => Number(m[1]));
+  // A reference in inline code (`#123`) is an example, not a blocker — same as fenced code.
+  const prose = section[1]!.replace(/``[^`]*``/g, ' ').replace(/`[^`\n]*`/g, ' ');
+  return [...prose.matchAll(/(?<![\w/])#(\d+)\b/g)].map((m) => Number(m[1]));
 }
 
 function isOpen(number: number): boolean {
