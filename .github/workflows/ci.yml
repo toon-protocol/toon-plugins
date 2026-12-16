@@ -20,8 +20,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.12.0'
-      - name: Test the skill-command check
+      - name: Test the checks
         run: node --test checks/*.test.mjs
+      - name: Every marketplace entry names a plugin that exists under that name
+        run: node checks/plugin-manifests.mjs
       # toon_cli's own gate checks only the copy of these skills it vendors at a pinned
       # SHA, and toon-client's CI checks this repository's main unpinned, so a skill that
       # names a command its client lacks must fail here (toon-plugins#2).
