@@ -130,6 +130,7 @@ function withoutComment(line) {
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
  * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * A leading `minijail0` is read through to the command it runs (see `withoutMinijail0`).
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +138,123 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutMinijail0(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `minijail0` runs, or null when
+ * `command` does not start with a form of it that runs one (see
+ * `shellCommands`).
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutMinijail0(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?minijail0\s+/
+    : /^(?:\S+\/)?minijail0\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  const take = () => {
+    const word = rest.match(/^(?:"[^"]*"|'[^']*'|[^\s'"])+(?:\s+|$)/)
+      ?? rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    const taken = word[0].trimEnd();
+    rest = rest.slice(word[0].length);
+    return taken;
+  };
+  const unquote = (word) =>
+    /^'[^']*'$/.test(word) || /^"[^"]*"$/.test(word) ? word.slice(1, -1) : word;
+  const valueOk = (value) => {
+    if (value === null) return false;
+    const v = unquote(value);
+    return v !== '' && !v.startsWith('-');
+  };
+  // Consume one flag word; false when it is not a flag this reader knows. A value
+  // flag takes its value attached (`--app=relay`, `-arelay`) or as the next word.
+  const flag = (option, bools, values, shortBools, shortValues) => {
+    if (bools.includes(option)) return true;
+    if (values.includes(option)) return valueOk(take());
+    const attached = option.match(/^(--[a-zA-Z][a-zA-Z0-9-]*)=(.+)$/);
+    if (attached !== null) return values.includes(attached[1]);
+    const short = option.match(/^-([A-Za-z][\s\S]*)$/);
+    if (short === null) return false;
+    const chars = short[1];
+    for (let i = 0; i < chars.length; i += 1) {
+      const letter = `-${chars[i]}`;
+      if (shortBools.includes(letter)) continue;
+      if (shortValues.includes(letter)) {
+        const restChars = chars.slice(i + 1).replace(/^=/, '');
+        return restChars !== '' || valueOk(take());
+      }
+      return false;
+    }
+    return true;
+  };
+
+  // The command named by one shell-command string, or null.
+  const scripted = (word) => {
+    if (word === null) return null;
+    const text = unquote(word).trim()
+      .replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)+/, '');
+    const split = text.match(/^(\S+)(?:\s+([\s\S]*))?$/);
+    return split === null ? null : named(split[1], split[2] ?? '', unquote);
+  };
+
+  const known = (option) => flag(option,
+    ['--mount-dev', '--ns-mount', '--ambient', '--env-reset', '--allow-speculative-execution'],
+    ['--bind-mount', '--mount', '--add-suppl-group', '--env-add', '--logging', '--profile', '--preload-library', '--seccomp-bpf-binary', '--config'],
+    ['-d', '-G', '-i', '-I', '-l', '-L', '-n', '-N', '-p', '-r', '-s', '-U', '-v', '-w', '-y', '-Y', '-z'],
+    ['-a', '-b', '-B', '-c', '-C', '-f', '-g', '-k', '-P', '-R', '-S', '-T', '-u', '-V']);
+  // `minijail0 [OPTION]... [--] PROGRAM ...`: the documented boolean and
+  // value options above are stepped over and a `--` separator is honoured.
+  // Help (`-h`/`-H`) and the optional-argument forms (`-e[file]`, `-K[mode]`,
+  // `-m`/`-M` mappings, `-t[size]`, `--uts[=hostname]`), whose value cannot
+  // be told from the program here, are unknown to this reader, so they
+  // name no command rather than guessing.
+  for (;;) {
+    const word = take();
+    if (word === null) return null;
+    const option = unquote(word);
+    if (option === '--') {
+      const program = take();
+      if (program === null) return null;
+      return rest === '' ? scripted(program) : named(program, rest, unquote);
+    }
+    if (option.startsWith('-')) {
+      if (!known(option)) return null;
+      continue;
+    }
+    return rest === '' ? scripted(word) : named(word, rest, unquote);
+  }
+}
+
+/**
+ * `program` and the words after it as the command they name: a path to the program
+ * names the same command, and a quoted multi-word program, an option, an
+ * assignment or a trailing slash names none this check can read.
+ *
+ * @param {string} word
+ * @param {string} rest
+ * @param {(word: string) => string} unquote
+ * @returns {string | null}
+ */
+function named(word, rest, unquote) {
+  const program = unquote(word);
+  const name = program.slice(program.lastIndexOf('/') + 1);
+  if (name === '' || name.startsWith('-') || /\s/.test(program)
+    || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return null;
+  return rest === '' ? name : `${name} ${rest}`;
 }
 
 /**

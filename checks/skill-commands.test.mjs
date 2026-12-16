@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under minijail0 is read, with its flags', () => {
+  const text = [
+    'Run `minijail0 -p -v -r -c 0 -- toon status --relay r`,',
+    'or `minijail0 -u nobody -g nobody -c 0 -G toon-client send --amount 5`.',
+    "Or `X=1 /usr/bin/minijail0 --mount-dev --bind-mount=/srv /opt/bin/toon version --short`,",
+    "or `minijail0 -pv 'minijail0 -n toon-client up --bogus'`.",
+    'Not `minijail0 -h toon status`, `minijail0 -p -v`,',
+    '`minijail0 --bogus toon status`,',
+    'or `minijail0 -u`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
