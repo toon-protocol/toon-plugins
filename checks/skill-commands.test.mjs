@@ -232,6 +232,13 @@ test('a flag after a pipe, `&&`, `;`, `)` or a bare `--` is not the command\'s',
   assert.deepEqual(namedCommands(text, 'toon'), [['event', 'query'], ['x'], ['w']]);
 });
 
+test('a subcommand name with a digit in it is part of the command path', () => {
+  assert.deepEqual(namedCommands('`toon oauth2 login`', 'toon'), [['oauth2', 'login']]);
+  assert.deepEqual(namedFlags('`toon oauth2 login --bogus`', 'toon'), [
+    { command: ['oauth2', 'login'], flag: '--bogus' },
+  ]);
+});
+
 test('a shell comment names no command or flag, but a quoted `#` is not one', () => {
   const text = [
     'Send it with `toon send g.toon.relay # use --bogus for X`.',

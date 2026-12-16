@@ -284,7 +284,7 @@ function splitCodeBlocks(text) {
 function commandPath(rest) {
   const path = [];
   for (const word of rest.split(/\s+/).filter(Boolean)) {
-    if (!/^[a-z-]+$/.test(word) || word.startsWith('-')) break;
+    if (!/^[a-z][a-z0-9-]*$/.test(word)) break;
     path.push(word);
   }
   return path;
