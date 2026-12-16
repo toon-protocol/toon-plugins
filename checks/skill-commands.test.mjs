@@ -459,3 +459,9 @@ test('fails with a clear message on a platform toon publishes no asset for', () 
   assert.throws(() => releasePlatform('darwin', 'x64'), /no release asset for macOS on x86_64/);
   assert.throws(() => releasePlatform('win32', 'x64'), /no release asset for win32/);
 });
+
+test('a SKILL.md saved with CRLF line endings names the same commands and flags', () => {
+  const text = '```\r\ntoon send --bogus\r\ntoon pay\r\n```\r\n';
+  assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['pay']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [{ command: ['send'], flag: '--bogus' }]);
+});

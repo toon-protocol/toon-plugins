@@ -101,6 +101,10 @@ export function namedFlags(text, binary) {
  * @returns {string[]}
  */
 function namedInvocations(text, binary) {
+  // A SKILL.md saved with CRLF (or old-Mac CR) line endings is the same Markdown:
+  // without this, the last word of every code-block line carries a \r, so a command
+  // word fails commandPath and a trailing flag fails the flag pattern.
+  text = text.replace(/\r\n?/g, '\n');
   const prefix = `${binary} `;
   const inCode = [...inlineSpans(outsideCodeBlocks(text)), ...joinContinuations(insideCodeBlocks(text))];
   const prose = joinContinuations(outsideCodeBlocks(text)).map((line) => line.trimStart());
