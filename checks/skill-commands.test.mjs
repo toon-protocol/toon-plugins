@@ -74,6 +74,17 @@ test('collects inline code spans and code-block lines that start with the binary
   assert.deepEqual(namedCommands(text, 'toon-client'), [['send']]);
 });
 
+test('a global flag before the command does not hide the command after it', () => {
+  const text = 'Run `toon --json event publish --kind 1`, or `toon --json frobnicate`.';
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['event', 'publish'], ['frobnicate']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['event', 'publish'], flag: '--json' },
+    { command: ['event', 'publish'], flag: '--kind' },
+    { command: ['frobnicate'], flag: '--json' },
+  ]);
+});
+
 test('reads the lowest version of a range from a skill\'s frontmatter', () => {
   assert.equal(lowestVersion(skill('toon_cli', '>=0.3, <0.4'), 'toon_cli'), '0.3.0');
   assert.equal(lowestVersion(skill('toon-client', '>=5.0.2, <6'), 'toon-client'), '5.0.2');

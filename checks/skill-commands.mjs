@@ -284,6 +284,11 @@ function splitCodeBlocks(text) {
 function commandPath(rest) {
   const path = [];
   for (const word of rest.split(/\s+/).filter(Boolean)) {
+    // A flag before the first command word (`toon --json event publish`) is a
+    // global flag, not the end of the command: the words after it are still
+    // the command, and reading none of them would let an unknown command
+    // after a global flag escape the check entirely.
+    if (path.length === 0 && word.startsWith('-')) continue;
     if (!/^[a-z-]+$/.test(word) || word.startsWith('-')) break;
     path.push(word);
   }
