@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under linux32 is read, with its flags', () => {
+  const text = [
+    'Run `linux32 -R -3 -- toon status --relay r`,',
+    'or `linux32 --addr-no-randomize --uname-2.6 toon-client send --amount 5`.',
+    "Or `X=1 /usr/bin/linux32 -v -L /opt/bin/toon version --short`,",
+    "or `linux32 -B 'linux32 -R toon-client up --bogus'`.",
+    'Not `linux32 --help toon status`, `linux32 -R -v`,',
+    '`linux32 --bogus toon status`,',
+    'or `linux32 --version`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
