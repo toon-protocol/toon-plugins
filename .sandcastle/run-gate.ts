@@ -89,8 +89,16 @@ export function gateFromCi(ciYaml: string | null): Gate {
   const steps: GateStep[] = [];
   const notes: string[] = [];
   (jobs[jobName]?.steps ?? []).forEach((step, index) => {
-    if (typeof step.run !== 'string') return; // `uses:` — setup, not a command
     const name = typeof step.name === 'string' ? step.name : `step ${index + 1}`;
+    if (typeof step.run !== 'string') {
+      // A `uses:` step is setup, not a command. But a `run:` that YAML parsed as a
+      // non-string (`run: true`, `run: 123`) is a command this runner cannot run as
+      // written, and a skip is reported, never silent.
+      if (step.run !== undefined) {
+        notes.push(`Skipped "${name}": its \`run:\` is not a string, so there is no command to run.`);
+      }
+      return;
+    }
     if (step.if !== undefined) {
       notes.push(`Skipped "${name}": it has an \`if:\` condition this runner cannot evaluate.`);
       return;

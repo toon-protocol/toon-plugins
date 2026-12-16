@@ -57,6 +57,17 @@ test('steps that cannot be run faithfully are skipped, and the notes say which',
   assert.doesNotMatch(text, /actions\/checkout/);
 });
 
+test('a gate step whose run is not a string is skipped with a note, not silently', () => {
+  const { steps, notes } = gateFromCi(
+    'jobs:\n  gate:\n    steps:\n      - name: Truthy\n        run: true\n      - run: npm test\n'
+  );
+  assert.deepEqual(
+    steps.map((s) => s.command),
+    ['npm test']
+  );
+  assert.match(notes.join('\n'), /Skipped "Truthy": its `run:` is not a string/);
+});
+
 test('a job called checks is the gate when there is no gate job', () => {
   const { steps } = gateFromCi('jobs:\n  checks:\n    steps:\n      - run: make check\n');
   assert.deepEqual(
