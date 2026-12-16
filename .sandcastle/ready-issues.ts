@@ -75,9 +75,22 @@ function facts(number: number): IssueFacts {
   return JSON.parse(out) as IssueFacts;
 }
 
+/**
+ * `body` with HTML comments blanked out, keeping newlines so line-anchored
+ * matches keep their positions. A template's commented-out `## Blocked by` or
+ * `## User Stories` section is guidance for the author, not a blocker or a
+ * spec — GitHub renders it invisibly, but the heading regexes below matched
+ * it, so a ready ticket was skipped (or read as a spec) forever.
+ */
+function stripComments(body: string): string {
+  return body.replace(/<!--(?:[\s\S]*?-->|[\s\S]*$)/g, (m) => m.replace(/[^\n]/g, ' '));
+}
+
 /** Issue numbers referenced under a `## Blocked by` heading, up to the next heading. */
 function blockersInBody(body: string): number[] {
-  const section = /^##\s+Blocked by\s*$([\s\S]*?)(?=^##\s|(?![\s\S]))/im.exec(body);
+  const section = /^##\s+Blocked by\s*$([\s\S]*?)(?=^##\s|(?![\s\S]))/im.exec(
+    stripComments(body)
+  );
   if (!section) return [];
   return [...section[1]!.matchAll(/(?<![\w/])#(\d+)\b/g)].map((m) => Number(m[1]));
 }
@@ -109,7 +122,8 @@ function reasonToSkip(issue: IssueFacts): string | null {
   const wayfinder = issue.labels.nodes.find((l) => l.name.startsWith('wayfinder:'));
   if (wayfinder) return `a ${wayfinder.name} ticket, for a human`;
   if (issue.subIssues.totalCount > 0) return 'has sub-issues (a spec, not a ticket)';
-  if (/^##\s+User Stories\s*$/im.test(issue.body)) return 'written from the to-spec template';
+  if (/^##\s+User Stories\s*$/im.test(stripComments(issue.body)))
+    return 'written from the to-spec template';
 
   const native = issue.blockedBy.nodes.filter((b) => b.state === 'OPEN').map((b) => b.number);
   if (native.length > 0) return `blocked by #${native.join(', #')}`;
