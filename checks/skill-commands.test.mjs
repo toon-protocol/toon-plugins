@@ -312,6 +312,26 @@ test('a flag on a line continued with a backslash is the command\'s', () => {
   ]);
 });
 
+test('a heredoc body is data the command writes, not commands the skill names', () => {
+  const text = [
+    '```sh',
+    "cat > config.toml <<'EOF'",
+    'toon bogus --nope',
+    'EOF',
+    'toon send --real',
+    'cat <<-NOTES',
+    '\ttoon also-bogus --nope',
+    '\tNOTES',
+    'echo $((flags << shift))',
+    "grep relay <<<'toon bogus'",
+    'toon recv',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['recv']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [{ command: ['send'], flag: '--real' }]);
+});
+
 test('a made-up word in the middle of a command path fails, not only the last one', async () => {
   const root = repo({
     'plugins/toon-client/skills/sending-with-toon-client/SKILL.md': sendingWithToonClient(

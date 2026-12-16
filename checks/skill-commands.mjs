@@ -244,7 +244,8 @@ export function outsideCodeBlocks(text) {
 
 /**
  * `text` with every line outside its fenced code blocks, and the fences themselves, left
- * empty: the code-block lines, each in its place.
+ * empty: the code-block lines, each in its place. A heredoc body is left empty too: it is
+ * data the command writes, not commands the skill names.
  *
  * @param {string} text
  */
@@ -252,20 +253,52 @@ export function insideCodeBlocks(text) {
   return splitCodeBlocks(text).inside;
 }
 
+/**
+ * The delimiters of the heredocs a code-block line opens, in order: `<<EOF`, `<<-EOF` and
+ * the quoted spellings. A herestring (`<<<`), a quoted or commented `<<`, and an
+ * arithmetic shift (`$((flags << shift))`) open none, so the lines after them are still
+ * read as commands.
+ *
+ * @param {string} line
+ * @returns {string[]}
+ */
+function heredocDelimiters(line) {
+  const shell = withoutComment(line);
+  const delimiters = [];
+  const pattern = /(?<!<)<<-?[ \t]*(['"]?)([A-Za-z_][A-Za-z0-9_.-]*)\1(?![\w.-])/g;
+  for (let match = pattern.exec(shell); match !== null; match = pattern.exec(shell)) {
+    const before = shell.slice(0, match.index);
+    if (/(?<!\\)\\$/.test(before)) continue;
+    if (before.lastIndexOf('((') > before.lastIndexOf('))')) continue;
+    if (quoteAfter(before, null) !== null) continue;
+    delimiters.push(match[2]);
+  }
+  return delimiters;
+}
+
 /** @param {string} text */
 function splitCodeBlocks(text) {
   let fence = null;
+  let heredocs = [];
   const inside = [];
   const outside = [];
   for (const line of text.split('\n')) {
     const marker = line.match(/^ {0,3}(`{3,}|~{3,})/)?.[1];
     if (fence === null && marker !== undefined) {
       fence = marker;
+      heredocs = [];
     } else if (fence !== null) {
       if (marker !== undefined && marker[0] === fence[0] && marker.length >= fence.length && line.trim() === marker) {
         fence = null;
+        heredocs = [];
       } else {
-        inside.push(line);
+        if (heredocs.length > 0) {
+          if (line.trim() === heredocs[0]) heredocs.shift();
+          inside.push('');
+        } else {
+          inside.push(line);
+          heredocs.push(...heredocDelimiters(line));
+        }
         outside.push('');
         continue;
       }
