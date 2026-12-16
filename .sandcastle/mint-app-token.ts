@@ -163,14 +163,41 @@ export async function mintAppToken(): Promise<MintedToken> {
     jwt,
     'POST',
     { repositories: [repo.slice(repo.indexOf('/') + 1)], permissions: TOKEN_PERMISSIONS }
-  )) as { token?: string; repositories?: { full_name?: string }[] };
-  if (!minted.token) {
+  )) as {
+    token?: string;
+    permissions?: Record<string, string>;
+    repositories?: { full_name?: string }[];
+  };
+  if (typeof minted.token !== 'string' || minted.token.trim() === '') {
     throw new Error('GitHub returned an installation-token response with no `token` field.');
   }
   const scoped = minted.repositories?.map((r) => r.full_name?.toLowerCase());
   if (scoped?.length !== 1 || scoped[0] !== repo.toLowerCase()) {
     throw new Error(`GitHub did not scope the installation token to ${repo} alone.`);
   }
+  // Verify the permissions GitHub granted, not only the ones requested above:
+  // this token is staged inside the agent's sandbox, so a response granting
+  // more than the three write permissions the runner uses (plus the metadata
+  // read GitHub always includes) must not be handed over as if it were the
+  // scoped token that was asked for, and one granting less would only fail
+  // later, at the push.
+  const granted = minted.permissions ?? {};
+  const wrong = [
+    ...Object.entries(TOKEN_PERMISSIONS)
+      .filter(([name, level]) => granted[name] !== level)
+      .map(([name, level]) => `${name} is ${granted[name] ?? 'absent'}, not ${level}`),
+    ...Object.entries(granted)
+      .filter(
+        ([name, level]) =>
+          !(name in TOKEN_PERMISSIONS) && !(name === 'metadata' && level === 'read')
+      )
+      .map(([name, level]) => `${name}: ${level} was not requested`),
+  ];
+  if (wrong.length > 0) {
+    throw new Error(
+      `GitHub granted the installation token the wrong permissions: ${wrong.join('; ')}.`
+    );
+  }
 
-  return { token: minted.token, source: 'app' };
+  return { token: minted.token.trim(), source: 'app' };
 }
