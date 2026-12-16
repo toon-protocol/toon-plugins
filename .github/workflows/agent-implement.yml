@@ -237,8 +237,9 @@ jobs:
           # by the 12-word rule.
           for n in (24, 21, 18, 15, 12):
               patterns.append((
+                  # IGNORECASE: a phrase pasted in capitals or Title Case is the same secret.
                   re.compile(r"(?<![A-Za-z0-9'\-])(?:[a-z]{3,8}[ \n]+){%d}[a-z]{3,8}(?![A-Za-z0-9'\-])"
-                             % (n - 1)),
+                             % (n - 1), re.IGNORECASE),
                   "***REDACTED***",
               ))
 
