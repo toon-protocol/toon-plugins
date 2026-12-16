@@ -234,7 +234,9 @@ function quoteAfter(word, open) {
  * its line count: a backtick inside a code block (an `awk` or shell script) is not an inline
  * code span's, and counting it would pair every later span's backticks wrongly, so no later
  * span would be checked. A fence is indented at most three spaces, as in CommonMark; four or
- * more make an indented code block, which holds no fence.
+ * more make an indented code block, which holds no fence. An indented code block (four spaces
+ * or a tab, after a blank line) is a code block too: its lines are read as code, without the
+ * indent, so a command after a shell operator there is checked like a fenced one.
  *
  * @param {string} text
  */
@@ -255,27 +257,47 @@ export function insideCodeBlocks(text) {
 /** @param {string} text */
 function splitCodeBlocks(text) {
   let fence = null;
+  let indented = false;
+  let afterBlank = true;
   const inside = [];
   const outside = [];
   for (const line of text.split('\n')) {
     const marker = line.match(/^ {0,3}(`{3,}|~{3,})/)?.[1];
     if (fence === null && marker !== undefined) {
       fence = marker;
+      indented = false;
     } else if (fence !== null) {
       if (marker !== undefined && marker[0] === fence[0] && marker.length >= fence.length && line.trim() === marker) {
         fence = null;
       } else {
         inside.push(line);
         outside.push('');
+        afterBlank = line.trim() === '';
         continue;
       }
+    } else if (/^(?: {4}|\t)/.test(line) && line.trim() !== '' && (indented || afterBlank)) {
+      // An indented code block cannot interrupt a paragraph, so it starts only after a
+      // blank line (or at the top); its lines keep going while they stay indented.
+      indented = true;
+      inside.push(line.replace(/^(?: {4}|\t)/, ''));
+      outside.push('');
+      afterBlank = false;
+      continue;
+    } else if (indented && line.trim() === '') {
+      inside.push('');
+      outside.push('');
+      afterBlank = true;
+      continue;
     } else {
+      indented = false;
       inside.push('');
       outside.push(line);
+      afterBlank = line.trim() === '';
       continue;
     }
     inside.push('');
     outside.push('');
+    afterBlank = false;
   }
   return { inside: inside.join('\n'), outside: outside.join('\n') };
 }

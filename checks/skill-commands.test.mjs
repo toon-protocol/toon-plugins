@@ -375,7 +375,32 @@ test('a `~~~` fence hides a backtick too, and a fence indented four spaces is no
   assert.deepEqual(namedCommands(text, 'toon-client'), [['channel', 'status']]);
 
   const indented = ['    ```', 'a `toon-client send` span', '    ```'].join('\n');
-  assert.equal(outsideCodeBlocks(indented), indented);
+  // the first line is an indented code block, not a fence; the span after it still reads
+  assert.deepEqual(outsideCodeBlocks(indented).split('\n'), ['', 'a `toon-client send` span', '    ```']);
+  assert.deepEqual(namedCommands(indented, 'toon-client'), [['send']]);
+});
+
+test('a command in an indented code block is read too, with its flags', () => {
+  const text = [
+    'Run it:',
+    '',
+    '    echo hi; toon send g.toon.relay --bogus',
+    '    toon-client channel status --bogus',
+    '',
+    'Then `toon version --short`.',
+    // indented straight after a paragraph line, this is a paragraph continuation, not code:
+    // the operator does not split it, so it names no second command
+    'some prose',
+    '    echo hi; toon delete --bogus',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--bogus' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['channel', 'status']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [{ command: ['channel', 'status'], flag: '--bogus' }]);
 });
 
 test('blanking fenced blocks keeps every line in its place', () => {
