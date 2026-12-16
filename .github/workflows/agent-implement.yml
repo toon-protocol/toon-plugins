@@ -224,6 +224,10 @@ jobs:
               (re.compile(r"github_pat_[A-Za-z0-9_]{20,}"), "***REDACTED***"),
               (re.compile(r"sk-ant-[A-Za-z0-9_\-]{20,}"), "***REDACTED***"),
               (re.compile(r"nsec1[a-z0-9]{20,}"), "***REDACTED***"),
+              # A JWT: the App JWT mint-app-token.ts signs before each push is one,
+              # and it is in no exact-value list above (it is minted in the runner).
+              (re.compile(r"eyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}"),
+               "***REDACTED***"),
               (re.compile(r"-----BEGIN[^-]*PRIVATE KEY-----.*?-----END[^-]*PRIVATE KEY-----",
                           re.DOTALL), "***REDACTED***"),
               (re.compile(
