@@ -65,13 +65,23 @@ jobs:
             exit 0
           fi
 
+          failed=0
           for n in $numbers; do
             kind=$(gh api "repos/$REPO/issues/$n" --jq 'if .pull_request then "pr" else .state end' 2>/dev/null || echo missing)
             case "$kind" in
               open)
-                gh issue close "$n" -R "$REPO" --reason completed \
-                  --comment "Closed by #$PR, which was merged and says it closes this issue."
-                echo "#$n: closed" ;;
+                # One close failing (a locked issue, a transient API error) must
+                # not strand the rest: under `set -e` it used to end the loop, so
+                # every later linked issue stayed open and its blocked ticket
+                # never became ready. Close what can be closed, fail at the end.
+                if gh issue close "$n" -R "$REPO" --reason completed \
+                    --comment "Closed by #$PR, which was merged and says it closes this issue."; then
+                  echo "#$n: closed"
+                else
+                  echo "#$n: close failed, continuing with the rest"
+                  failed=1
+                fi ;;
               *) echo "#$n: $kind, left alone" ;;
             esac
           done
+          exit "$failed"
