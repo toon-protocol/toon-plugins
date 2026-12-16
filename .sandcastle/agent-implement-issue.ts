@@ -182,6 +182,23 @@ function reviewSummary(stdout: string): string | null {
   return blocks.length > 0 ? blocks[blocks.length - 1]![1]!.trim() : null;
 }
 
+/**
+ * Refuse to continue when a session left HEAD off the issue branch. The ahead
+ * count and the gate read HEAD, but pushBranch pushes the branch ref, so a
+ * session that switched branch (or detached HEAD) and committed there would
+ * have one tree gated and a different one pushed and opened as the PR.
+ */
+async function assertHeadOnBranch(sandbox: Sandbox): Promise<void> {
+  const current = await sandbox.exec('git branch --show-current');
+  const name = current.stdout.trim();
+  if (current.exitCode !== 0 || name !== branch) {
+    throw new Error(
+      `HEAD is on ${name === '' ? 'a detached HEAD' : `'${name}'`}, not '${branch}'. ` +
+        'Refusing to gate or push a different tree from the one the sessions left checked out.'
+    );
+  }
+}
+
 function openPrFor(head: string): { number: number; url: string } | undefined {
   const prs = JSON.parse(
     execFileSync('gh', ['pr', 'list', '--head', head, '--state', 'open', '--json', 'number,url'], {
@@ -234,6 +251,8 @@ async function main() {
       );
     }
 
+    await assertHeadOnBranch(sandbox);
+
     // What matters is whether the branch has work on it, not whether this session
     // added any. A rerun of an issue whose earlier run committed the implementation
     // and then failed later finds nothing left to do, and should go on to review,
@@ -273,6 +292,7 @@ async function main() {
       },
     });
     const summary = reviewSummary(review.stdout);
+    await assertHeadOnBranch(sandbox);
 
     // 3. Gate: CI's own commands, run by this runner. A red gate gets a bounded
     //    number of fix sessions with the exact failure; after that the run fails
@@ -301,7 +321,9 @@ async function main() {
       );
     }
 
-    // 4. Push and open the PR. This is plumbing, so no agent does it.
+    // 4. Push and open the PR. This is plumbing, so no agent does it. A gate-fix
+    //    session (or a gate step) may have switched branch since the gate ran.
+    await assertHeadOnBranch(sandbox);
     await pushBranch(sandbox, 'push:final');
 
     pr = openPrFor(branch);
