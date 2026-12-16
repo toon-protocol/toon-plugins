@@ -98,6 +98,37 @@ test('a GitHub expression in env or working-directory skips the step too', () =>
   assert.match(notes.join('\n'), /Secretive/);
 });
 
+test('an env name bash cannot export is set in the process environment, not exported', async () => {
+  const { steps } = gateFromCi(
+    'jobs:\n  gate:\n    steps:\n      - name: Hyphenated\n        env:\n          MY-VAR: x\n          PLAIN: y\n        run: test "$(printenv MY-VAR)" = x && test "$PLAIN" = y\n'
+  );
+  assert.deepEqual(
+    steps.map((s) => s.command),
+    [
+      `env -- MY-VAR='x' PLAIN='y' bash -eo pipefail -c 'test "$(printenv MY-VAR)" = x && test "$PLAIN" = y'`,
+    ]
+  );
+  const result = await quietly(() => runGate(dashLikeSandbox(tmpdir()), steps));
+  assert.equal(result.passed, true);
+});
+
+test('a multi-line step with an unexportable env name still runs with -e', async () => {
+  const { steps } = gateFromCi(
+    "jobs:\n  gate:\n    steps:\n      - env:\n          2FA: 'on'\n        run: |\n          false\n          echo after\n"
+  );
+  const result = await quietly(() => runGate(dashLikeSandbox(tmpdir()), steps));
+  assert.equal(result.passed, false);
+  assert.doesNotMatch(result.failure!.output, /after/);
+});
+
+test('an env name that cannot be set at all skips the step, and the note says which', () => {
+  const { steps, notes } = gateFromCi(
+    'jobs:\n  gate:\n    steps:\n      - name: Spaced\n        env:\n          MY VAR: x\n        run: make\n'
+  );
+  assert.deepEqual(steps, []);
+  assert.match(notes.join('\n'), /Spaced/);
+});
+
 test('the expression note names the expression syntax literally', () => {
   const { notes } = gateFromCi('jobs:\n  gate:\n    steps:\n      - run: echo ${{ x }}\n');
   assert.match(notes.join('\n'), /a \$\{\{ \}\} expression/);

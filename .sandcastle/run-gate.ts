@@ -102,7 +102,21 @@ export function gateFromCi(ciYaml: string | null): Gate {
     let command = step.run.replace(/\n$/, '');
     const env = Object.entries((step.env ?? {}) as Record<string, unknown>);
     if (env.length > 0) {
-      command = `export ${env.map(([k, v]) => `${k}=${shellQuote(String(v))}`).join(' ')} && ${command}`;
+      const assignments = env.map(([k, v]) => `${k}=${shellQuote(String(v))}`).join(' ');
+      if (env.every(([k]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k))) {
+        command = `export ${assignments} && ${command}`;
+      } else if (env.every(([k]) => /^[A-Za-z0-9_-]+$/.test(k))) {
+        // Actions sets names bash cannot export (`MY-VAR`, `2FA`) in the step's
+        // process environment, where child processes still see them. `export`
+        // would fail the whole step before its first command runs, so hand the
+        // assignments to `env` and re-enter bash with the same -e/pipefail.
+        command = `env -- ${assignments} bash -eo pipefail -c ${shellQuote(command)}`;
+      } else {
+        notes.push(
+          `Skipped "${name}": an \`env:\` name is not a name this runner can set in a process environment.`
+        );
+        return;
+      }
     }
     if (typeof step['working-directory'] === 'string') {
       command = `cd ${shellQuote(step['working-directory'])} && ${command}`;
