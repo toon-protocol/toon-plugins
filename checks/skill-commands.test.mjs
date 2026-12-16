@@ -302,6 +302,20 @@ test('a double-backtick span is one span, and a flag before a full stop or comma
   ]);
 });
 
+test('a backslash-escaped backtick is not a code-span delimiter', () => {
+  // CommonMark renders \` as a literal backtick. Counting it as a delimiter pairs it
+  // with the opening backtick of the real span, so the command in that span is missed,
+  // and a pair of escaped backticks invents a span that names a command nobody wrote.
+  const text = 'Use \\` for quoting, then run `toon frobnicate --bogus`.';
+  assert.deepEqual(inlineSpans(text), ['toon frobnicate --bogus']);
+  assert.deepEqual(namedCommands(text, 'toon'), [['frobnicate']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [{ command: ['frobnicate'], flag: '--bogus' }]);
+
+  const literal = 'Write \\`toon frobnicate\\` literally, or \\\\`toon send` after a backslash.';
+  assert.deepEqual(inlineSpans(literal), ['toon send']);
+  assert.deepEqual(namedCommands(literal, 'toon'), [['send']]);
+});
+
 test('a flag on a line continued with a backslash is the command\'s', () => {
   const text = ['```sh', 'toon send <to> \\', '  --max-fee 3 \\', '  --relay r', '```'].join('\n');
 

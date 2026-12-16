@@ -143,22 +143,35 @@ function shellCommands(line) {
 /**
  * The contents of the inline code spans of `text`, as CommonMark reads them: a run of n
  * backticks opens a span that only a run of exactly n closes, so ``` ``toon x`` ``` is one
- * span, and one leading and trailing space is stripped from a span that has both.
+ * span, and one leading and trailing space is stripped from a span that has both. A
+ * backslash-escaped backtick outside a span is a literal backtick, not a delimiter, so it
+ * neither opens a span nor shifts the pairing of the spans after it; inside a span a
+ * backslash is literal, so it does not escape the closing run.
  *
  * @param {string} text
  * @returns {string[]}
  */
 export function inlineSpans(text) {
   const spans = [];
-  const runs = /`+/g;
   let open = null;
-  for (let run = runs.exec(text); run !== null; run = runs.exec(text)) {
-    if (open === null) {
-      open = run;
-    } else if (run[0].length === open[0].length) {
-      const body = text.slice(open.index + open[0].length, run.index).replace(/\n/g, ' ');
-      spans.push(/^ .* $/.test(body) && body.trim() !== '' ? body.slice(1, -1) : body);
-      open = null;
+  for (let i = 0; i < text.length; ) {
+    const char = text[i];
+    if (open === null && char === '\\' && /[!-/:-@[-`{-~]/.test(text[i + 1] ?? '')) {
+      // A backslash escape of ASCII punctuation: neither character is markup.
+      i += 2;
+    } else if (char === '`') {
+      let end = i;
+      while (text[end] === '`') end += 1;
+      if (open === null) {
+        open = { index: i, length: end - i };
+      } else if (end - i === open.length) {
+        const body = text.slice(open.index + open.length, i).replace(/\n/g, ' ');
+        spans.push(/^ .* $/.test(body) && body.trim() !== '' ? body.slice(1, -1) : body);
+        open = null;
+      }
+      i = end;
+    } else {
+      i += 1;
     }
   }
   return spans;
