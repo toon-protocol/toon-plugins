@@ -460,7 +460,7 @@ function escapeRegExp(text) {
 
 /**
  * Every Markdown file of every skill in a plugin, relative to the repository root: each
- * `SKILL.md` and the references beside it.
+ * `SKILL.md`, the Markdown files beside it, and its references.
  *
  * @param {string} root
  * @param {string} plugin
@@ -473,10 +473,15 @@ function skillFiles(root, plugin) {
     .filter((entry) => entry.isDirectory())
     .flatMap((entry) => {
       const dir = join(skills, entry.name);
+      // A supporting file beside `SKILL.md` (an `examples.md` it links to) is part of
+      // the skill, so a command it names is checked like one in `SKILL.md` itself.
+      const beside = readdirSync(join(root, dir), { withFileTypes: true })
+        .filter((file) => file.isFile() && file.name.endsWith('.md'))
+        .map((file) => join(dir, file.name));
       const references = existsSync(join(root, dir, 'references'))
         ? readdirSync(join(root, dir, 'references')).map((name) => join(dir, 'references', name))
         : [];
-      return [join(dir, 'SKILL.md'), ...references].filter((path) => existsSync(join(root, path)));
+      return [...beside, ...references].filter((path) => existsSync(join(root, path)));
     })
     .sort();
 }

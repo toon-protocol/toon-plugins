@@ -100,6 +100,23 @@ test('a toon-cli skill naming a command the lowest toon_cli lacks fails', async 
   assert.match(problems[0], /unrecognized subcommand/);
 });
 
+test('a Markdown file beside SKILL.md is checked, so a command it names is not skipped', async () => {
+  const root = repo({
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md': sendingWithToonCli('Run `toon --version`.'),
+    'plugins/toon-cli/skills/sending-with-toon-cli/examples.md': 'Then `toon frobnicate --bogus-flag`.',
+    'plugins/toon-cli/skills/sending-with-toon-cli/notes.txt': 'Not Markdown: `toon frobnicate`.',
+  });
+  const { runHelp, calls } = binaries('toon@0.3.0 --version');
+
+  const problems = await checkRepo(root, runHelp);
+
+  assert.deepEqual(calls.sort(), ['toon@0.3.0', 'toon@0.3.0 frobnicate']);
+  assert.deepEqual(problems, [
+    'plugins/toon-cli/skills/sending-with-toon-cli/examples.md: `toon frobnicate` is not a command of toon 0.3.0' +
+      ' (`toon frobnicate --help` exited 2): error: unrecognized subcommand',
+  ]);
+});
+
 test('a toon-nostr skill naming any client command fails, whether or not the command exists', async () => {
   const root = repo({
     'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md': sendingWithToonCli('`toon --version`'),
