@@ -127,8 +127,17 @@ const TOKEN_PERMISSIONS = {
  */
 export async function mintAppToken(): Promise<MintedToken> {
   const appId = process.env.APP_ID?.trim();
-  const privateKey = process.env.APP_PRIVATE_KEY;
+  const privateKey = process.env.APP_PRIVATE_KEY?.trim() ? process.env.APP_PRIVATE_KEY : undefined;
 
+  // Half-configured is a misconfiguration, not a local run: falling back to the ambient
+  // token here would silently push with the expiring credential this module exists to
+  // avoid (or fail later with an opaque signing error for a blank key).
+  if (!appId !== !privateKey) {
+    throw new Error(
+      `APP_ID and APP_PRIVATE_KEY must be set together (APP_ID is ${appId ? 'set' : 'unset'}, ` +
+        `APP_PRIVATE_KEY is ${privateKey ? 'set' : 'unset'}); refusing to fall back to GH_TOKEN.`
+    );
+  }
   if (!appId || !privateKey) {
     const ambient = process.env.GH_TOKEN?.trim();
     if (!ambient) {
