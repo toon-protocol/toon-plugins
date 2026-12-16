@@ -101,12 +101,14 @@ export function namedFlags(text, binary) {
  * @returns {string[]}
  */
 function namedInvocations(text, binary) {
-  const prefix = `${binary} `;
+  // Any whitespace may separate the binary from its first word: a tab in a code
+  // block (`toon<TAB>send`) is the same command the shell would run.
+  const prefix = new RegExp(`^${binary}\s`);
   const inCode = [...inlineSpans(outsideCodeBlocks(text)), ...joinContinuations(insideCodeBlocks(text))];
   const prose = joinContinuations(outsideCodeBlocks(text)).map((line) => line.trimStart());
   return [...inCode.map(withoutComment).flatMap(shellCommands), ...prose]
-    .filter((command) => command.startsWith(prefix))
-    .map((command) => ownWords(command.slice(prefix.length)));
+    .filter((command) => prefix.test(command))
+    .map((command) => ownWords(command.slice(binary.length).trimStart()));
 }
 
 /**

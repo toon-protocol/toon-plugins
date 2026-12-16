@@ -285,6 +285,15 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a tab between the binary and its subcommand still names the command', () => {
+  const text = ['Run `toon\tsend --bogus` here.', '', '```', 'toon-client\tchannel open --force', '```'].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [{ command: ['send'], flag: '--bogus' }]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['channel', 'open']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [{ command: ['channel', 'open'], flag: '--force' }]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
