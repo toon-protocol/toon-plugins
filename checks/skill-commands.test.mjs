@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under dbus-launch is read, with its flags', () => {
+  const text = [
+    'Run `dbus-launch --exit-with-session toon status --relay r`,',
+    'or `dbus-launch --sh-syntax -- toon-client send --amount 5`.',
+    'Or `X=1 /usr/bin/dbus-launch --config-file=/etc/dbus.conf /opt/bin/toon version --short`,',
+    "or `dbus-launch --exit-with-session 'dbus-launch --exit-with-session toon-client up --bogus'`.",
+    'Not `dbus-launch --help toon status`, `dbus-launch --sh-syntax`,',
+    '`dbus-launch --bogus toon status`,',
+    'or `dbus-launch --exit-with-session -- -f`.'
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
