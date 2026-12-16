@@ -56,8 +56,10 @@ jobs:
           # The body's closing keywords too, since GitHub sometimes doesn't link one.
           # Only a bare `#N` counts, which means an issue in this repository.
           body=$(gh pr view "$PR" -R "$REPO" --json body --jq .body)
-          parsed=$(grep -oiE '(^|[^[:alnum:]_])(close[sd]?|fix(e[sd])?|resolve[sd]?):?[[:space:]]+#[0-9]+' <<<"$body" \
-            | grep -oE '[0-9]+$' || true)
+          # A list after one keyword ("Closes #12, #13 and #14") closes every issue in it,
+          # not just the first; GitHub's own linking wants the keyword repeated.
+          parsed=$(grep -oiE '(^|[^[:alnum:]_])(close[sd]?|fix(e[sd])?|resolve[sd]?):?[[:space:]]+#[0-9]+([[:space:]]*,[[:space:]]*(and[[:space:]]+)?#[0-9]+|[[:space:]]+and[[:space:]]+#[0-9]+)*' <<<"$body" \
+            | grep -oE '#[0-9]+' | tr -d '#' || true)
 
           numbers=$(printf '%s\n%s\n' "$linked" "$parsed" | grep -E '^[0-9]+$' | sort -un || true)
           if [ -z "$numbers" ]; then
