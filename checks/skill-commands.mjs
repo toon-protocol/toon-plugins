@@ -460,7 +460,9 @@ function escapeRegExp(text) {
 
 /**
  * Every Markdown file of every skill in a plugin, relative to the repository root: each
- * `SKILL.md` and the references beside it.
+ * `SKILL.md` and the references beside it, including references in subdirectories of
+ * `references/`. A subdirectory itself is not a file to read: collecting it as one makes
+ * the check die with EISDIR instead of checking the references inside it.
  *
  * @param {string} root
  * @param {string} plugin
@@ -469,12 +471,17 @@ function escapeRegExp(text) {
 function skillFiles(root, plugin) {
   const skills = join('plugins', plugin, 'skills');
   if (!existsSync(join(root, skills))) return [];
+  /** @param {string} dir a directory relative to the repository root */
+  const filesIn = (dir) =>
+    readdirSync(join(root, dir), { withFileTypes: true }).flatMap((entry) =>
+      entry.isDirectory() ? filesIn(join(dir, entry.name)) : [join(dir, entry.name)],
+    );
   return readdirSync(join(root, skills), { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .flatMap((entry) => {
       const dir = join(skills, entry.name);
       const references = existsSync(join(root, dir, 'references'))
-        ? readdirSync(join(root, dir, 'references')).map((name) => join(dir, 'references', name))
+        ? filesIn(join(dir, 'references'))
         : [];
       return [join(dir, 'SKILL.md'), ...references].filter((path) => existsSync(join(root, path)));
     })

@@ -116,6 +116,21 @@ test('a toon-nostr skill naming any client command fails, whether or not the com
   ]);
 });
 
+test('a reference in a subdirectory of references/ is checked, not read as a file', async () => {
+  const root = repo({
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md': sendingWithToonCli('Run `toon --version`.'),
+    'plugins/toon-cli/skills/sending-with-toon-cli/references/deep/guide.md':
+      'Then run `toon frobnicate <peer>`.',
+  });
+  const { runHelp } = binaries('toon@0.3.0 --version');
+
+  const problems = await checkRepo(root, runHelp);
+
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /references\/deep\/guide\.md/);
+  assert.match(problems[0], /`toon frobnicate` is not a command of toon 0\.3\.0/);
+});
+
 test('a toon-client skill naming an unknown toon-client command, or a bare toon one, fails', async () => {
   const root = repo({
     'plugins/toon-client/skills/sending-with-toon-client/SKILL.md': sendingWithToonClient(
