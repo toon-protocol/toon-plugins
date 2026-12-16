@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under jchroot is read, with its flags', () => {
+  const text = [
+    'Run `jchroot -f fstab -n test /srv/root toon status --relay r`,',
+    'or `jchroot -U -u 0 -g 0 /srv/root -- toon-client send --amount 5`.',
+    "Or `X=1 /usr/sbin/jchroot --new-network-ns --env A=1 /srv/root /opt/bin/toon version --short`,",
+    "or `jchroot /srv/root 'jchroot -N /srv/root toon-client up --bogus'`.",
+    'Not `jchroot --help /srv/root toon status`, `jchroot -N /srv/root`,',
+    '`jchroot --bogus /srv/root toon status`,',
+    'or `jchroot -f`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
