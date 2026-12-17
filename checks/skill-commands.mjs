@@ -129,7 +129,8 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or an
+ * `s6-setuidgid` wrapper with its account argument.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +138,14 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      command
+        .trimStart()
+        .replace(/^(?:(?:do|then|else|time|!)\s+)+/, '')
+        // `s6-setuidgid nobody toon send ...` runs the binary as that account;
+        // strip the wrapper and its one account argument so it is checked.
+        .replace(/^s6-setuidgid\s+\S+\s+/, ''),
+    );
 }
 
 /**
