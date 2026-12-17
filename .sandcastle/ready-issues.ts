@@ -159,7 +159,8 @@ function main() {
 
   const json = JSON.stringify(ready);
   console.log(json);
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `issues=${json}\n`);
+  if (process.env.GITHUB_OUTPUT?.trim())
+    appendFileSync(process.env.GITHUB_OUTPUT, `issues=${json}\n`);
 }
 
 main();
