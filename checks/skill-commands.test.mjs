@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under kata-runtime exec is read, with its flags', () => {
+  const text = [
+    'Run `kata-runtime exec mybox toon status --relay r`,',
+    'or `kata-runtime exec --tty --detach mybox toon-client send --amount 5`.',
+    "Or `X=1 /usr/bin/kata-runtime exec --cwd /work --env A=1 --user 1000 mybox /opt/bin/toon version --short`,",
+    "or `kata-runtime exec mybox -- kata-runtime exec mybox toon-client up --bogus`.",
+    'Not `kata-runtime run mybox`, `kata-runtime exec --process p.json mybox`,',
+    '`kata-runtime exec mybox`, or `kata-runtime exec --bogus mybox toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
