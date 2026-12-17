@@ -129,7 +129,8 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or an
+ * `alacritty -e`/`--command` wrapper.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +138,35 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      withoutAlacritty(command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '')),
+    );
+}
+
+/**
+ * `command` without a leading `alacritty -e`/`--command` wrapper:
+ * `alacritty -e toon up` opens a terminal running the node, and the command it runs
+ * is the skill's to check. Everything after `-e`/`--command` (or the value of
+ * `--command=<program>`, plus what follows it) is that command. Without one,
+ * alacritty runs a shell, so `alacritty --title node` names no command and is left
+ * alone, as is a bare trailing `-e` with nothing after it.
+ *
+ * @param {string} command
+ * @returns {string}
+ */
+function withoutAlacritty(command) {
+  if (!/^alacritty(?:\s|$)/.test(command)) return command;
+  const tokens = command.split(/\s+/).filter(Boolean);
+  for (let i = 1; i < tokens.length; i += 1) {
+    if (tokens[i] === '-e' || tokens[i] === '--command') {
+      if (i === tokens.length - 1) return command;
+      return tokens.slice(i + 1).join(' ').replace(/^(['"])(.*)\1$/, '$2');
+    }
+    if (tokens[i].startsWith('--command=')) {
+      return [tokens[i].slice('--command='.length), ...tokens.slice(i + 1)].join(' ');
+    }
+  }
+  return command;
 }
 
 /**
