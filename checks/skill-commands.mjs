@@ -129,7 +129,8 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * `tmux` wrapper with its subcommand and options.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +138,80 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      withoutTmux(command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '')),
+    );
+}
+
+/**
+ * `command` without a leading `tmux` wrapper: `tmux new-session -d -s toon 'toon up'`
+ * runs the node in a detached session, and the command it runs is the skill's to check.
+ * Only the subcommands that run a shell command (`new-session`, `new-window`,
+ * `split-window`, `respawn-pane`, `respawn-window`, `run-shell` and their aliases) are
+ * unwrapped; `attach` and the rest run none. Global options before the subcommand and
+ * the subcommand's own options are consumed, with the argument of each option that
+ * takes one, and the shell command after them is read without its surrounding quotes.
+ *
+ * @param {string} command
+ * @returns {string}
+ */
+function withoutTmux(command) {
+  if (!/^tmux(?:\s|$)/.test(command)) return command;
+  const tokens = command.split(/\s+/).filter(Boolean);
+  let i = 1;
+  // Global options: -2, -8, -C, -D, -l, -N, -u and -v take no argument; -f, -L, -S
+  // and -T take one, joined (`-Ltoon`) or as the next word (`-L toon`).
+  while (i < tokens.length && /^-[A-Za-z0-9]/.test(tokens[i])) {
+    const flags = tokens[i].slice(1);
+    let consumedNext = false;
+    for (let j = 0; j < flags.length; j += 1) {
+      const flag = flags[j];
+      if ('28CDlNuv'.includes(flag)) continue;
+      if ('fLST'.includes(flag)) {
+        if (j === flags.length - 1) consumedNext = true;
+        break;
+      }
+      return command;
+    }
+    i += consumedNext ? 2 : 1;
+  }
+  // The options of each subcommand that runs a command, split by whether the option
+  // takes an argument: `-d` is a flag of `new-session` but takes the delay of
+  // `run-shell`, so one shared table would misread one of them.
+  const subcommands = {
+    'new-session': { flags: 'AdDEPX', args: 'ceFnstxy' },
+    new: { flags: 'AdDEPX', args: 'ceFnstxy' },
+    'new-window': { flags: 'abdkPS', args: 'ceFnt' },
+    neww: { flags: 'abdkPS', args: 'ceFnt' },
+    'split-window': { flags: 'bdfhPvZ', args: 'ceFlpt' },
+    splitw: { flags: 'bdfhPvZ', args: 'ceFlpt' },
+    'respawn-pane': { flags: 'k', args: 'cet' },
+    respawnp: { flags: 'k', args: 'cet' },
+    'respawn-window': { flags: 'k', args: 'cet' },
+    respawnw: { flags: 'k', args: 'cet' },
+    'run-shell': { flags: 'bC', args: 'dt' },
+    run: { flags: 'bC', args: 'dt' },
+  };
+  const options = subcommands[tokens[i]];
+  if (options === undefined) return command;
+  i += 1;
+  while (i < tokens.length && tokens[i] !== '--' && /^-[A-Za-z]/.test(tokens[i])) {
+    const flags = tokens[i].slice(1);
+    let consumedNext = false;
+    for (let j = 0; j < flags.length; j += 1) {
+      const flag = flags[j];
+      if (options.flags.includes(flag)) continue;
+      if (options.args.includes(flag)) {
+        if (j === flags.length - 1) consumedNext = true;
+        break;
+      }
+      return command;
+    }
+    i += consumedNext ? 2 : 1;
+  }
+  if (tokens[i] === '--') i += 1;
+  if (i >= tokens.length) return command;
+  return tokens.slice(i).join(' ').replace(/^(['"])(.*)\1$/, '$2');
 }
 
 /**
