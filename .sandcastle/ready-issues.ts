@@ -42,10 +42,14 @@ function gh(args: string[]): string {
   return execFileSync('gh', args, { encoding: 'utf8' });
 }
 
-const [owner, repo] = (
-  process.env.GITHUB_REPOSITORY ??
-  gh(['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner']).trim()
-).split('/') as [string, string];
+// An empty or whitespace-only GITHUB_REPOSITORY is absent, not a repository
+// named '' with an undefined repo half: fall back to `gh` like mint-app-token.
+const nameWithOwner =
+  process.env.GITHUB_REPOSITORY?.trim() ||
+  gh(['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner']).trim();
+const [owner, repo] = nameWithOwner.split('/') as [string, string];
+if (!owner || !repo || nameWithOwner.split('/').length !== 2)
+  throw new Error(`Expected GITHUB_REPOSITORY as owner/repo, got ${JSON.stringify(nameWithOwner)}.`);
 
 function facts(number: number): IssueFacts {
   const query = `query($owner:String!,$repo:String!,$num:Int!){
