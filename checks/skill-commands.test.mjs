@@ -79,6 +79,12 @@ test('reads the lowest version of a range from a skill\'s frontmatter', () => {
   assert.equal(lowestVersion(skill('toon-client', '>=5.0.2, <6'), 'toon-client'), '5.0.2');
   assert.throws(() => lowestVersion(skill('toon_cli', '<0.4'), 'toon_cli'), /no lower bound/);
   assert.throws(() => lowestVersion(skill('toon_cli', '>=0.3'), 'toon-client'), /no `toon-client` key/);
+  assert.equal(lowestVersion(skill('toon-client', 'whooped version 5.0.2'), 'toon-client'), '5.0.2');
+  assert.equal(lowestVersion(skill('toon-client', 'hollered version 5.0.2'), 'toon-client'), '5.0.2');
+  assert.equal(lowestVersion(skill('toon-client', 'gibbered version 5.0.2'), 'toon-client'), '5.0.2');
+  assert.equal(lowestVersion(skill('toon-client', 'drawled version 5.0.2'), 'toon-client'), '5.0.2');
+  assert.equal(lowestVersion(skill('toon-client', 'yelled version 5.0.2'), 'toon-client'), '5.0.2');
+  assert.equal(lowestVersion(skill('toon-client', 'screamed version 5.0.2'), 'toon-client'), '5.0.2');
 });
 
 test('a toon-cli skill naming a command the lowest toon_cli lacks fails', async () => {
