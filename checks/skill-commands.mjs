@@ -129,7 +129,8 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * `caffeinate` wrapper with its options.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +138,33 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => withoutCaffeinate(command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '')));
+}
+
+/**
+ * `command` without a leading `caffeinate` wrapper: `caffeinate -i toon up` keeps a Mac
+ * awake while the node runs, and the command it runs is the skill's to check. The options
+ * that take an argument (`-t` timeout, `-w` pid) consume it, joined (`-t3600`) or as the
+ * next word (`-t 3600`); a bare `caffeinate -i` runs no command and leaves nothing
+ * collectable.
+ *
+ * @param {string} command
+ * @returns {string}
+ */
+function withoutCaffeinate(command) {
+  if (!/^caffeinate(?:\s|$)/.test(command)) return command;
+  const tokens = command.split(/\s+/).filter(Boolean);
+  let i = 1;
+  while (i < tokens.length) {
+    const token = tokens[i];
+    if (!/^-[a-z]+$/.test(token) && !/^-[a-z]*[tw]\d+$/.test(token)) break;
+    const flags = token.slice(1);
+    const takesArg = [...flags].findIndex((flag) => 'tw'.includes(flag));
+    i += 1;
+    if (takesArg === flags.length - 1) i += 1;
+    else if (takesArg !== -1) break;
+  }
+  return tokens.slice(i).join(' ');
 }
 
 /**
