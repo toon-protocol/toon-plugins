@@ -74,6 +74,21 @@ test('collects inline code spans and code-block lines that start with the binary
   assert.deepEqual(namedCommands(text, 'toon-client'), [['send']]);
 });
 
+test('collects a command run under cpulimit, so it and its flags are checked', () => {
+  const text = [
+    '```',
+    'cpulimit -l 50 -- toon up --foreground',
+    'cpulimit --limit=25 -i toon-client send --amount 5',
+    'cpulimit -p 1234 -l 50',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['up']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [{ command: ['up'], flag: '--foreground' }]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [{ command: ['send'], flag: '--amount' }]);
+});
+
 test('reads the lowest version of a range from a skill\'s frontmatter', () => {
   assert.equal(lowestVersion(skill('toon_cli', '>=0.3, <0.4'), 'toon_cli'), '0.3.0');
   assert.equal(lowestVersion(skill('toon-client', '>=5.0.2, <6'), 'toon-client'), '5.0.2');

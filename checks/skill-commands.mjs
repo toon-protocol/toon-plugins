@@ -129,7 +129,8 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * `cpulimit` wrapper with its options.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +138,55 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      withoutCpulimit(command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '')),
+    );
+}
+
+/**
+ * `command` without a leading `cpulimit` wrapper: `cpulimit -l 50 -- toon up` runs the
+ * node under a CPU cap, and the command it runs is the skill's to check. The options
+ * before the command are consumed, with the argument of each option that takes one.
+ * The `-p`/`-e`/`-P` forms cap a process that is already running and run no command,
+ * so they collect nothing.
+ *
+ * @param {string} command
+ * @returns {string}
+ */
+function withoutCpulimit(command) {
+  if (!/^cpulimit(?:\s|$)/.test(command)) return command;
+  const tokens = command.split(/\s+/).filter(Boolean);
+  let i = 1;
+  while (i < tokens.length && tokens[i] !== '--' && tokens[i].startsWith('-')) {
+    const token = tokens[i];
+    if (token.startsWith('--')) {
+      const [name, joined] = token.slice(2).split(/=(.*)/s);
+      if (['exe', 'path', 'pid'].includes(name)) return command;
+      if (['include-children', 'kill', 'lazy', 'verbose'].includes(name) && joined === undefined) {
+        i += 1;
+      } else if (['limit', 'logpath', 'signal'].includes(name)) {
+        i += joined === undefined ? 2 : 1;
+      } else {
+        return command;
+      }
+      continue;
+    }
+    let consumedNext = false;
+    for (let j = 1; j < token.length; j += 1) {
+      const flag = token[j];
+      if ('ikvz'.includes(flag)) continue;
+      if ('ePp'.includes(flag)) return command;
+      if ('lL'.includes(flag)) {
+        if (j === token.length - 1) consumedNext = true;
+        break;
+      }
+      return command;
+    }
+    i += consumedNext ? 2 : 1;
+  }
+  if (tokens[i] === '--') i += 1;
+  if (i >= tokens.length) return command;
+  return tokens.slice(i).join(' ').replace(/^(['"])(.*)\1$/, '$2');
 }
 
 /**
