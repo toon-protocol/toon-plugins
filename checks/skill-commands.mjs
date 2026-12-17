@@ -129,7 +129,8 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * `lockf` wrapper with its lock file and options.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +138,42 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      withoutLockf(command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '')),
+    );
+}
+
+/**
+ * `command` without a leading `lockf` wrapper: `lockf -t 0 /tmp/toon.lock toon up`
+ * runs the node holding the lock on that file, and the command it runs is the skill's
+ * to check. The options before the lock file are consumed (`-k`, `-n` and `-s` take no
+ * argument; `-t` takes the timeout, joined (`-t0`) or as the next word (`-t 0`)), then
+ * the lock file itself, so what follows is the command.
+ *
+ * @param {string} command
+ * @returns {string}
+ */
+function withoutLockf(command) {
+  if (!/^lockf(?:\s|$)/.test(command)) return command;
+  const tokens = command.split(/\s+/).filter(Boolean);
+  let i = 1;
+  while (i < tokens.length && /^-[A-Za-z]/.test(tokens[i])) {
+    const flags = tokens[i].slice(1);
+    let consumedNext = false;
+    for (let j = 0; j < flags.length; j += 1) {
+      const flag = flags[j];
+      if ('kns'.includes(flag)) continue;
+      if (flag === 't') {
+        if (j === flags.length - 1) consumedNext = true;
+        break;
+      }
+      return command;
+    }
+    i += consumedNext ? 2 : 1;
+  }
+  // The lock file is the first word that is not an option; the command follows it.
+  if (i + 1 >= tokens.length) return command;
+  return tokens.slice(i + 1).join(' ');
 }
 
 /**
