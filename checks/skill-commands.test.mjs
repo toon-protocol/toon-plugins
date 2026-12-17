@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under youki exec is read, with its flags', () => {
+  const text = [
+    'Run `youki exec mybox toon status --relay r`,',
+    'or `youki exec --tty --detach mybox toon-client send --amount 5`.',
+    "Or `X=1 /usr/bin/youki exec --cwd /work --env A=1 --user 1000 mybox /opt/bin/toon version --short`,",
+    "or `youki exec mybox -- youki exec mybox toon-client up --bogus`.",
+    'Not `youki run mybox`, `youki exec --process p.json mybox`,',
+    '`youki exec mybox`, or `youki exec --bogus mybox toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
