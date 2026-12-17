@@ -53,3 +53,15 @@ test('off Actions, an issues-only token written in .sandcastle/.env is used', ()
   assert.equal(sandboxSecrets(host, { SANDBOX_GH_TOKEN: 'github_pat_issues_only' }).GH_TOKEN, 'github_pat_issues_only');
   assert.equal(sandboxSecrets(host, { GH_TOKEN: 'github_pat_older_setup' }).GH_TOKEN, 'github_pat_older_setup');
 });
+
+test('a whitespace-only token is absent, not forwarded or read as set', () => {
+  assert.throws(
+    () => sandboxSecrets({ GITHUB_ACTIONS: 'true', SANDBOX_GH_TOKEN: '   ' }),
+    /SANDBOX_GH_TOKEN is not set/
+  );
+  const env = sandboxSecrets(
+    { CLAUDE_CODE_OAUTH_TOKEN: '  ', SANDBOX_GH_TOKEN: ' issues-only ' },
+    {}
+  );
+  assert.deepEqual(env, { GH_TOKEN: 'issues-only' });
+});
