@@ -184,11 +184,20 @@ function reviewSummary(stdout: string): string | null {
 
 function openPrFor(head: string): { number: number; url: string } | undefined {
   const prs = JSON.parse(
-    execFileSync('gh', ['pr', 'list', '--head', head, '--state', 'open', '--json', 'number,url'], {
-      encoding: 'utf8',
-    })
-  ) as Array<{ number: number; url: string }>;
-  return prs[0];
+    execFileSync(
+      'gh',
+      [
+        'pr', 'list', '--head', head, '--state', 'open', '--limit', '100',
+        '--json', 'number,url,isCrossRepository',
+      ],
+      { encoding: 'utf8' }
+    )
+  ) as Array<{ number: number; url: string; isCrossRepository: boolean }>;
+  // `--head` matches the branch name alone (the owner:branch syntax is not
+  // supported), so a fork PR from a branch with the same name matches too.
+  // Only this repository's own branch is the factory's PR: a fork's must not
+  // make the runner skip the issue, or get labelled ready-for-human.
+  return prs.find((pr) => !pr.isCrossRepository);
 }
 
 async function main() {

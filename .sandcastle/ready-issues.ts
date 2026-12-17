@@ -94,10 +94,15 @@ function hasOpenPr(number: number): boolean {
     `sandcastle/issue-${number}`,
     '--state',
     'open',
+    '--limit',
+    '100',
     '--json',
-    'number',
+    'number,isCrossRepository',
   ]);
-  return (JSON.parse(prs) as unknown[]).length > 0;
+  // `--head` matches the branch name alone, so a fork PR from a branch with
+  // the same name matches too; only this repository's own branch blocks.
+  const listed = JSON.parse(prs) as Array<{ isCrossRepository: boolean }>;
+  return listed.some((pr) => !pr.isCrossRepository);
 }
 
 /** Why `issue` cannot start now, or null when it can. */
