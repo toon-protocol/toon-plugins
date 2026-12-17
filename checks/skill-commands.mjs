@@ -130,6 +130,7 @@ function withoutComment(line) {
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
  * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * A leading `pgrphack` is read through to the command it runs (see `withoutPgrphack`).
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +138,36 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutPgrphack(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `pgrphack` runs, or null when `command` does not
+ * start with a form of it that runs one. `pgrphack command [arguments ...]` (daemontools)
+ * runs `command` in a new process group, so a skill naming
+ * `pgrphack toon status --relay r` names the `status` command and its flag, and they are
+ * checked like a bare `toon status --relay r`. It takes no options, so an option-like
+ * first word is not read through.
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutPgrphack(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?pgrphack\s+/
+    : /^(?:\S+\/)?pgrphack\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+  const rest = command.slice(head[0].length);
+  return rest.startsWith('-') ? null : rest;
 }
 
 /**
