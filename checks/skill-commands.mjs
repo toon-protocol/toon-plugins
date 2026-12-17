@@ -130,6 +130,7 @@ function withoutComment(line) {
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
  * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * A leading `envuidgid` is read through to the command it runs (see `withoutEnvuidgid`).
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +138,38 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutEnvuidgid(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `envuidgid` runs, or null when `command` does not
+ * start with a form of it that runs one. `envuidgid account command [arguments ...]`
+ * (daemontools) sets the UID/GID environment variables for `account` and runs `command`,
+ * so a skill naming `envuidgid daemon toon status --relay r` names the `status` command
+ * and its flag, and they are checked like a bare `toon status --relay r`. It takes no
+ * options, so an option-like account is not read through.
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutEnvuidgid(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?envuidgid\s+/
+    : /^(?:\S+\/)?envuidgid\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+  const rest = command.slice(head[0].length);
+  const account = rest.match(/^(\S+)\s+(\S[\s\S]*)$/);
+  if (account === null || account[1].startsWith('-')) return null;
+  return account[2];
 }
 
 /**
