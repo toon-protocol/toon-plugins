@@ -291,8 +291,13 @@ function commandPath(rest) {
 }
 
 /**
- * The lowest version a skill supports: the `>=` bound of the range under `rangeKey` in
- * its frontmatter, as `major.minor.patch`.
+ * The lowest version a skill supports: the floor of the range under `rangeKey` in its
+ * frontmatter, as `major.minor.patch`. A range can state several `>=` bounds: bounds
+ * joined by commas or spaces all apply, so that alternative's floor is the highest of
+ * them, and alternatives joined by `||` are each supported, so the skill's floor is
+ * the lowest alternative floor. Reading only the first bound would check a skill that
+ * supports `>=1.0.0, <2 || >=0.6.0, <0.7` against 1.0.0, and a command added in 1.0.0
+ * would pass for the 0.6.0 users the skill also claims.
  *
  * @param {string} skill the text of a SKILL.md
  * @param {string} rangeKey
@@ -303,9 +308,19 @@ export function lowestVersion(skill, rangeKey) {
   const line = frontmatter.split('\n').find((l) => l.startsWith(`${rangeKey}:`));
   if (line === undefined) throw new Error(`The skill's frontmatter has no \`${rangeKey}\` key.`);
   const range = line.slice(rangeKey.length + 1).trim().replace(/^["']|["']$/g, '');
-  const bound = range.match(/>=\s*(\d+)(?:\.(\d+))?(?:\.(\d+))?/);
-  if (bound === null) throw new Error(`The range \`${range}\` under \`${rangeKey}\` has no lower bound.`);
-  return [bound[1], bound[2] ?? '0', bound[3] ?? '0'].join('.');
+  const compare = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+  const floors = range.split('||').map((alternative) => {
+    const bounds = [...alternative.matchAll(/>=\s*(\d+)(?:\.(\d+))?(?:\.(\d+))?/g)].map((bound) => [
+      Number(bound[1]),
+      Number(bound[2] ?? '0'),
+      Number(bound[3] ?? '0'),
+    ]);
+    return bounds.length === 0 ? null : bounds.sort(compare).at(-1);
+  });
+  if (floors.includes(null)) {
+    throw new Error(`The range \`${range}\` under \`${rangeKey}\` has no lower bound.`);
+  }
+  return floors.sort(compare)[0].join('.');
 }
 
 /**

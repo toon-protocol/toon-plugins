@@ -77,6 +77,9 @@ test('collects inline code spans and code-block lines that start with the binary
 test('reads the lowest version of a range from a skill\'s frontmatter', () => {
   assert.equal(lowestVersion(skill('toon_cli', '>=0.3, <0.4'), 'toon_cli'), '0.3.0');
   assert.equal(lowestVersion(skill('toon-client', '>=5.0.2, <6'), 'toon-client'), '5.0.2');
+  assert.equal(lowestVersion(skill('toon_cli', '>=1.0.0, <2 || >=0.6.0, <0.7'), 'toon_cli'), '0.6.0');
+  assert.equal(lowestVersion(skill('toon_cli', '>=0.6.0, >=0.6.5, <0.7'), 'toon_cli'), '0.6.5');
+  assert.throws(() => lowestVersion(skill('toon_cli', '<0.7 || >=1.0.0'), 'toon_cli'), /no lower bound/);
   assert.throws(() => lowestVersion(skill('toon_cli', '<0.4'), 'toon_cli'), /no lower bound/);
   assert.throws(() => lowestVersion(skill('toon_cli', '>=0.3'), 'toon-client'), /no `toon-client` key/);
 });
