@@ -459,3 +459,23 @@ test('fails with a clear message on a platform toon publishes no asset for', () 
   assert.throws(() => releasePlatform('darwin', 'x64'), /no release asset for macOS on x86_64/);
   assert.throws(() => releasePlatform('win32', 'x64'), /no release asset for win32/);
 });
+
+test('collects a command run under the `exec` builtin, so it and its flags are checked', () => {
+  const text = [
+    '```',
+    'exec toon send x --bogus',
+    'exec -a node toon-client channel status --also-bogus',
+    'exec -cl toon version --short',
+    'exec -a toon send --not-a-command',
+    'exec >run.log',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--bogus' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['channel', 'status']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [{ command: ['channel', 'status'], flag: '--also-bogus' }]);
+});

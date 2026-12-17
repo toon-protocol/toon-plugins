@@ -129,7 +129,8 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * leading `exec` builtin with its options.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +138,26 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      withoutExec(command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '')).replace(
+        /^(?:(?:do|then|else|time|!)\s+)+/,
+        '',
+      ),
+    );
+}
+
+/**
+ * `command` without a leading `exec` builtin: `exec toon send ...` replaces the shell
+ * with that command, so the command it runs is the skill's to check. The `-c` and `-l`
+ * flags and `-a name` (the argv[0] to use, so `exec -a toon send ...` runs `send`, not
+ * a toon command) are consumed with it, as is a `--` before the command. An `exec` with
+ * only redirections (`exec >run.log`) runs no command and names none either way.
+ *
+ * @param {string} command
+ * @returns {string}
+ */
+function withoutExec(command) {
+  return command.replace(/^exec(?:\s+-[cl]+|\s+-a\s+\S+)*\s+(?:--\s+)?/, '');
 }
 
 /**
