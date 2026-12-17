@@ -459,3 +459,22 @@ test('fails with a clear message on a platform toon publishes no asset for', () 
   assert.throws(() => releasePlatform('darwin', 'x64'), /no release asset for macOS on x86_64/);
   assert.throws(() => releasePlatform('win32', 'x64'), /no release asset for win32/);
 });
+
+test('collects a command run under dtach, so it and its flags are checked', () => {
+  const text = [
+    '```',
+    'dtach -n /tmp/toon toon up --foreground',
+    'dtach -c /tmp/toon -r winch toon-client send --amount 5',
+    'dtach -A /tmp/toon -Ez toon version --short',
+    'dtach -a /tmp/toon',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['up'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['up'], flag: '--foreground' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [{ command: ['send'], flag: '--amount' }]);
+});

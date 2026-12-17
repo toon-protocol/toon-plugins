@@ -129,7 +129,8 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * `dtach` wrapper with its session argument and options.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +138,36 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => withoutDtach(command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '')));
+}
+
+/**
+ * `command` without a leading `dtach` wrapper: `dtach -n /tmp/toon toon up` runs the
+ * node in a detachable session, and the command it runs is the skill's to check. Only
+ * the creating modes (`-c`, `-A`, `-n`, `-N`) run a command; `-a`/`-p` attach to or
+ * write to a session and run none. The mode's socket argument and the options after it
+ * are consumed: `-e` (detach character) and `-r` (redraw method) take an argument,
+ * joined (`-rwinch`) or as the next word (`-r winch`), and `--` ends the options.
+ *
+ * @param {string} command
+ * @returns {string}
+ */
+function withoutDtach(command) {
+  if (!/^dtach(?:\s|$)/.test(command)) return command;
+  const tokens = command.split(/\s+/).filter(Boolean);
+  if (!/^-[cAnN]$/.test(tokens[1] ?? '') || tokens.length < 3) return command;
+  let i = 3;
+  while (i < tokens.length) {
+    const token = tokens[i];
+    if (token === '--') { i += 1; break; }
+    if (!/^-[A-Za-z]+$/.test(token)) break;
+    const flags = token.slice(1);
+    const takesArg = [...flags].findIndex((flag) => 'er'.includes(flag));
+    if (takesArg === -1) { i += 1; continue; }
+    if (takesArg === flags.length - 1) { i += 2; continue; }
+    break;
+  }
+  return tokens.slice(i).join(' ');
 }
 
 /**
