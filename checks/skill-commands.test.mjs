@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under overmind is read, with its flags', () => {
+  const text = [
+    'Run `overmind run toon status --relay r`,',
+    'or `overmind run toon-client send --amount 5`.',
+    "Or `X=1 /usr/bin/overmind run /opt/bin/toon version --short`,",
+    "or `overmind run 'overmind run toon-client up --bogus'`.",
+    'Not `overmind start web`, `overmind run --help toon status`,',
+    'or `overmind run`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
