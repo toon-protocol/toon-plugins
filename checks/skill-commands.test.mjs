@@ -74,6 +74,18 @@ test('collects inline code spans and code-block lines that start with the binary
   assert.deepEqual(namedCommands(text, 'toon-client'), [['send']]);
 });
 
+test('a global option with its value attached does not hide the subcommand after it', () => {
+  const text = 'Run `toon --config=prod send --bogus`, or `toon --config prod send`.';
+  // --config=prod carries its value, so send is the subcommand and is checked (with its
+  // flags); --config prod cannot be told from a subcommand, so that path stays empty.
+  assert.deepEqual(namedCommands(text, 'toon'), [['send'], []]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--config' },
+    { command: ['send'], flag: '--bogus' },
+    { command: [], flag: '--config' },
+  ]);
+});
+
 test('reads the lowest version of a range from a skill\'s frontmatter', () => {
   assert.equal(lowestVersion(skill('toon_cli', '>=0.3, <0.4'), 'toon_cli'), '0.3.0');
   assert.equal(lowestVersion(skill('toon-client', '>=5.0.2, <6'), 'toon-client'), '5.0.2');

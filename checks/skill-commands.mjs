@@ -284,6 +284,11 @@ function splitCodeBlocks(text) {
 function commandPath(rest) {
   const path = [];
   for (const word of rest.split(/\s+/).filter(Boolean)) {
+    // A global option with its value attached (`toon --config=prod send`) sits before the
+    // subcommand and does not end the path: the value is in the same word, so the next
+    // plain word is still the subcommand. A bare `--config prod` is left alone, because
+    // nothing here can tell its value from a subcommand.
+    if (path.length === 0 && /^--[a-z][a-z0-9-]*=/.test(word)) continue;
     if (!/^[a-z-]+$/.test(word) || word.startsWith('-')) break;
     path.push(word);
   }
