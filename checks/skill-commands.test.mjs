@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under gdbserver is read, with its flags', () => {
+  const text = [
+    'Run `gdbserver :2345 toon status --relay r`,',
+    'or `gdbserver --once stdio toon-client send --amount 5`.',
+    "Or `X=1 /usr/bin/gdbserver --once --no-escape-args :2345 /opt/bin/toon version --short`,",
+    "or `gdbserver :2345 'gdbserver stdio toon-client up --bogus'`.",
+    'Not `gdbserver --help :2345 toon status`, `gdbserver --attach :2345 1234`,',
+    '`gdbserver --multi :2345`, `gdbserver --bogus :2345 toon status`,',
+    'or `gdbserver :2345`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
