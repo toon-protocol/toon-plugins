@@ -459,3 +459,19 @@ test('fails with a clear message on a platform toon publishes no asset for', () 
   assert.throws(() => releasePlatform('darwin', 'x64'), /no release asset for macOS on x86_64/);
   assert.throws(() => releasePlatform('win32', 'x64'), /no release asset for win32/);
 });
+
+test('collects a command run under `trap`, so it and its flags are checked', () => {
+  const text = [
+    '```',
+    "trap 'toon send x --bogus' EXIT",
+    'trap "toon-client channel close --also-bogus" INT TERM',
+    "trap 'echo toon send --not-a-command' EXIT",
+    'trap - EXIT',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [{ command: ['send'], flag: '--bogus' }]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['channel', 'close']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [{ command: ['channel', 'close'], flag: '--also-bogus' }]);
+});

@@ -129,7 +129,8 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * `trap` wrapper around a quoted command.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +138,29 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      withoutTrap(command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '')).replace(
+        /^(?:(?:do|then|else|time|!)\s+)+/,
+        '',
+      ),
+    );
+}
+
+/**
+ * The quoted command of a leading `trap`, without the trap: `trap 'toon send ...' EXIT`
+ * runs that command when the shell exits, so it is the skill's to check. Only the first
+ * argument is the command; the signal names after it are not. A trap that resets a
+ * signal (`trap - EXIT`) or runs another program (`trap 'echo toon send' EXIT`) names
+ * no toon command.
+ *
+ * @param {string} command
+ * @returns {string}
+ */
+function withoutTrap(command) {
+  const match = command.match(/^trap\s+(?:--\s+)?(['"])(.*)$/);
+  if (match === null) return command;
+  const end = match[2].indexOf(match[1]);
+  return end === -1 ? match[2] : match[2].slice(0, end);
 }
 
 /**
