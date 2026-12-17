@@ -129,7 +129,8 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * `ghostty -e` wrapper.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +138,26 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      withoutGhostty(command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '')),
+    );
+}
+
+/**
+ * `command` without a leading `ghostty -e` wrapper: `ghostty -e toon up` opens a terminal
+ * running the node, and the command it runs is the skill's to check. Everything after
+ * `-e` is that command. Without `-e` ghostty runs a shell, so `ghostty --title=node`
+ * names no command and is left alone, as is a bare trailing `-e` with nothing after it.
+ *
+ * @param {string} command
+ * @returns {string}
+ */
+function withoutGhostty(command) {
+  if (!/^ghostty(?:\s|$)/.test(command)) return command;
+  const tokens = command.split(/\s+/).filter(Boolean);
+  const e = tokens.indexOf('-e');
+  if (e === -1 || e === tokens.length - 1) return command;
+  return tokens.slice(e + 1).join(' ').replace(/^(['"])(.*)\1$/, '$2');
 }
 
 /**
