@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under lxc-execute is read, with its flags', () => {
+  const text = [
+    'Run `lxc-execute -n toonbox -- toon status --relay r`,',
+    'or `lxc-execute -n toonbox -d toon-client send --amount 5`.',
+    "Or `X=1 /usr/bin/lxc-execute --name=toonbox --rcfile /tmp/lxc.conf /opt/bin/toon version --short`,",
+    "or `lxc-execute -n a 'lxc-execute -n b toon-client up --bogus'`.",
+    'Not `lxc-execute --help -n a toon status`, `lxc-execute -n`,',
+    '`lxc-execute --bogus -n a toon status`, `lxc-execute -n a --`,',
+    'or `lxc-execute toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
