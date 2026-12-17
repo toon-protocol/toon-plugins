@@ -129,7 +129,8 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * leading `eval` builtin.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +138,37 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      withoutEval(command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '')).replace(
+        /^(?:(?:do|then|else|time|!)\s+)+/,
+        '',
+      ),
+    );
+}
+
+/**
+ * `command` without a leading `eval` builtin: `eval toon send ...` and
+ * `eval "toon send ..."` both run that command in the current shell, so the command
+ * they run is the skill's to check. A quoted argument is read without its quotes, and
+ * what follows it stays, because `eval` joins its arguments with spaces before running
+ * them (`eval 'toon version' --short` runs `toon version --short`). `eval echo toon
+ * send ...` runs `echo`, not a toon command, and is left naming none.
+ *
+ * @param {string} command
+ * @returns {string}
+ */
+function withoutEval(command) {
+  let rest = command;
+  for (;;) {
+    const match = rest.match(/^eval\s+(.*)$/);
+    if (match === null) return rest;
+    rest = match[1];
+    const quote = rest[0];
+    if (quote === "'" || quote === '"') {
+      const end = rest.indexOf(quote, 1);
+      rest = end === -1 ? rest.slice(1) : rest.slice(1, end) + rest.slice(end + 1);
+    }
+  }
 }
 
 /**

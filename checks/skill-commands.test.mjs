@@ -459,3 +459,22 @@ test('fails with a clear message on a platform toon publishes no asset for', () 
   assert.throws(() => releasePlatform('darwin', 'x64'), /no release asset for macOS on x86_64/);
   assert.throws(() => releasePlatform('win32', 'x64'), /no release asset for win32/);
 });
+
+test('collects a command run under the `eval` builtin, so it and its flags are checked', () => {
+  const text = [
+    '```',
+    'eval toon send x --bogus',
+    'eval "toon-client channel status --also-bogus"',
+    "eval 'toon version' --short",
+    'eval echo toon send --not-a-command',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--bogus' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['channel', 'status']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [{ command: ['channel', 'status'], flag: '--also-bogus' }]);
+});
