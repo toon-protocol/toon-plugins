@@ -129,7 +129,8 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * `abduco` wrapper with its session argument and options.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +138,40 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => withoutAbduco(command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '')));
+}
+
+/**
+ * `command` without a leading `abduco` wrapper: `abduco -n toon toon up` runs the
+ * node in a detachable session, and the command it runs is the skill's to check. Only
+ * the creating actions (`-c`, `-n`, `-A`) run a command, after the session name; `-a`
+ * attaches to a session and runs none. The options before the name are consumed: `-e`
+ * (detach key) takes an argument, joined (`-e^Q`) or as the next word (`-e ^Q`).
+ *
+ * @param {string} command
+ * @returns {string}
+ */
+function withoutAbduco(command) {
+  if (!/^abduco(?:\s|$)/.test(command)) return command;
+  const tokens = command.split(/\s+/).filter(Boolean);
+  let action = null;
+  let i = 1;
+  while (i < tokens.length && /^-[A-Za-z]+$/.test(tokens[i])) {
+    const flags = tokens[i].slice(1);
+    let consumedNext = false;
+    for (let j = 0; j < flags.length; j += 1) {
+      const flag = flags[j];
+      if ('cnA'.includes(flag)) action = flag;
+      else if (flag === 'a') action = 'a';
+      else if (flag === 'e') {
+        if (j === flags.length - 1) consumedNext = true;
+        break;
+      } else if (!'rflpqv'.includes(flag)) return command;
+    }
+    i += consumedNext ? 2 : 1;
+  }
+  if (action === null || action === 'a' || i >= tokens.length) return command;
+  return tokens.slice(i + 1).join(' ');
 }
 
 /**
