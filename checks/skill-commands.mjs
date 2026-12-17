@@ -129,7 +129,8 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * `coproc` wrapper around it.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +138,25 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      withoutCoproc(command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '')).replace(
+        /^(?:(?:do|then|else|time|!)\s+)+/,
+        '',
+      ),
+    );
+}
+
+/**
+ * The command a leading `coproc` runs, without the coproc: `coproc toon send ...` and
+ * `coproc NAME { toon send ...; }` both run that command as a coprocess, so it is the
+ * skill's to check. A coproc running another program (`coproc echo toon send`) names
+ * no toon command.
+ *
+ * @param {string} command
+ * @returns {string}
+ */
+function withoutCoproc(command) {
+  return command.replace(/^coproc\s+(?:[A-Za-z_][A-Za-z0-9_]*\s+(?=\{))?(?:\{\s*)?/, '');
 }
 
 /**
