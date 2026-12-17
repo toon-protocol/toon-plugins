@@ -129,7 +129,8 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * `zellij` wrapper with its subcommand and options.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +138,77 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      withoutZellij(command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '')),
+    );
+}
+
+/**
+ * `command` without a leading `zellij` wrapper: `zellij run -- toon up` runs the node
+ * in a new pane, and the command it runs is the skill's to check. Only the subcommands
+ * that run a command (`run` and `action new-pane`) are unwrapped; `attach` and the rest
+ * run none. The global options before the subcommand and the subcommand's own options
+ * are consumed, with the argument of each option that takes one.
+ *
+ * @param {string} command
+ * @returns {string}
+ */
+function withoutZellij(command) {
+  if (!/^zellij(?:\s|$)/.test(command)) return command;
+  const tokens = command.split(/\s+/).filter(Boolean);
+  // Consume options from `i`, given the long and short options that take an argument
+  // and those that do not; an option in neither set ends the unwrap, since what
+  // follows it cannot be told apart from its argument. Returns the next index, or -1.
+  const consume = (i, longArgs, longFlags, shortArgs, shortFlags) => {
+    while (i < tokens.length && tokens[i] !== '--' && tokens[i].startsWith('-')) {
+      const token = tokens[i];
+      if (token.startsWith('--')) {
+        const [name, joined] = token.slice(2).split(/=(.*)/s);
+        if (longFlags.includes(name) && joined === undefined) i += 1;
+        else if (longArgs.includes(name)) i += joined === undefined ? 2 : 1;
+        else return -1;
+        continue;
+      }
+      let consumedNext = false;
+      for (let j = 1; j < token.length; j += 1) {
+        if (shortFlags.includes(token[j])) continue;
+        if (shortArgs.includes(token[j])) {
+          if (j === token.length - 1) consumedNext = true;
+          break;
+        }
+        return -1;
+      }
+      i += consumedNext ? 2 : 1;
+    }
+    return i;
+  };
+  let i = consume(
+    1,
+    ['config', 'config-dir', 'data-dir', 'layout', 'layout-dir', 'max-panes', 'session'],
+    ['debug', 'help', 'version'],
+    'sl',
+    'dhV',
+  );
+  if (i === -1) return command;
+  if (tokens[i] === 'action') {
+    if (tokens[i + 1] !== 'new-pane') return command;
+    i += 2;
+  } else if (tokens[i] === 'run') {
+    i += 1;
+  } else {
+    return command;
+  }
+  i = consume(
+    i,
+    ['cwd', 'height', 'name', 'width', 'x', 'y'],
+    ['close-on-exit', 'floating', 'in-place', 'near-current-pane', 'pinned', 'start-suspended'],
+    'n',
+    'cfis',
+  );
+  if (i === -1) return command;
+  if (tokens[i] === '--') i += 1;
+  if (i >= tokens.length) return command;
+  return tokens.slice(i).join(' ').replace(/^(['"])(.*)\1$/, '$2');
 }
 
 /**
