@@ -109,7 +109,8 @@ function reasonToSkip(issue: IssueFacts): string | null {
   const wayfinder = issue.labels.nodes.find((l) => l.name.startsWith('wayfinder:'));
   if (wayfinder) return `a ${wayfinder.name} ticket, for a human`;
   if (issue.subIssues.totalCount > 0) return 'has sub-issues (a spec, not a ticket)';
-  if (/^##\s+User Stories\s*$/im.test(issue.body)) return 'written from the to-spec template';
+  if (/^#{2,3}\s+(?:\*\*)?User Stories(?:\*\*)?\s*$/im.test(issue.body))
+    return 'written from the to-spec template';
 
   const native = issue.blockedBy.nodes.filter((b) => b.state === 'OPEN').map((b) => b.number);
   if (native.length > 0) return `blocked by #${native.join(', #')}`;
