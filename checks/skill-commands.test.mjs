@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under timelimit is read, with its flags', () => {
+  const text = [
+    'Run `timelimit -t 10 toon status --relay r`,',
+    'or `timelimit -pq -T30 -s 15 toon-client send --amount 5`.',
+    'Or `X=1 /usr/bin/timelimit -t600 toon version --short`,',
+    'or `timelimit -t 10 timelimit -t 5 toon-client up --bogus`.',
+    'Not `timelimit --features`, `timelimit -t`,',
+    '`timelimit --bogus toon status`, or `timelimit -t soon toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 

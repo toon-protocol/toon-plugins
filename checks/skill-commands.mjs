@@ -130,6 +130,7 @@ function withoutComment(line) {
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
  * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * A leading `timelimit` is read through to the command it runs (see `withoutTimelimit`).
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +138,56 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutTimelimit(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `timelimit` runs, or null when `command` does not
+ * start with a form of it that runs one. `timelimit [-pq] [-S killsig] [-s warnsig]
+ * [-T killtime] [-t warntime] command [arguments ...]` executes `command`, so a skill
+ * naming `timelimit -t 10 toon send --bogus` names the `send` command and its flag, and
+ * they are checked like a bare `toon send --bogus`. An unknown option, a value option
+ * with no numeric value, or `--features` (which runs no command) is not read through.
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutTimelimit(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?timelimit\s+/
+    : /^(?:\S+\/)?timelimit\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+
+  let rest = command.slice(head[0].length);
+  const take = () => {
+    const word = rest.match(/^\S+(?:\s+|$)/);
+    if (word === null) return null;
+    rest = rest.slice(word[0].length);
+    return word[0].trimEnd();
+  };
+  for (;;) {
+    const option = take();
+    if (option === null) return null;
+    if (option === '--') return rest === '' ? null : rest;
+    if (!option.startsWith('-') || option === '-') return rest === '' ? option : `${option} ${rest}`;
+    const chars = option.slice(1);
+    for (let i = 0; i < chars.length; i += 1) {
+      if (chars[i] === 'p' || chars[i] === 'q') continue;
+      if (!'SsTt'.includes(chars[i])) return null;
+      const value = chars.slice(i + 1) || take();
+      if (value === null || !/^\d+(?:\.\d+)?$/.test(value)) return null;
+      break;
+    }
+  }
 }
 
 /**
