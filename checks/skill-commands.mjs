@@ -129,7 +129,8 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or an
+ * `arch` wrapper with its options.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +138,33 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => withoutArch(command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '')));
+}
+
+/**
+ * `command` without a leading `arch` wrapper: `arch -arm64 toon up` runs the native slice
+ * of a universal binary on a Mac, and the command it runs is the skill's to check. An
+ * architecture is `-arm64` / `-x86_64` (or `-arch arm64`); `-d` and `-e` consume the next
+ * word. A bare `arch` only prints the machine's architecture and runs nothing.
+ *
+ * @param {string} command
+ * @returns {string}
+ */
+function withoutArch(command) {
+  if (!/^arch(?:\s|$)/.test(command)) return command;
+  const tokens = command.split(/\s+/).filter(Boolean);
+  let i = 1;
+  while (i < tokens.length) {
+    const token = tokens[i];
+    if (/^-(?:i386|x86_64h?|arm64e?|32|64|c)$/.test(token)) {
+      i += 1;
+    } else if (token === '-arch' || token === '-d' || token === '-e') {
+      i += 2;
+    } else if (/^-[de].+/.test(token)) {
+      i += 1;
+    } else break;
+  }
+  return tokens.slice(i).join(' ');
 }
 
 /**
