@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under s6-envdir is read, with its flags', () => {
+  const text = [
+    'Run `s6-envdir -i /etc/toon/env toon status --relay r`,',
+    'or `s6-envdir -L /etc/toon-client/env toon-client send --amount 5`.',
+    "Or `X=1 /usr/bin/s6-envdir -iLf /etc/toon/env /opt/bin/toon version --short`,",
+    "or `s6-envdir -i /etc/a/env \'s6-envdir -n /etc/b/env toon-client up --bogus\'`.",
+    'Not `s6-envdir --help /etc/toon/env toon status`, `s6-envdir -i /etc/toon/env`,',
+    '`s6-envdir --bogus /etc/toon/env toon status`,',
+    'or `s6-envdir -i`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
