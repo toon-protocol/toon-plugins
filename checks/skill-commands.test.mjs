@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under switcherooctl is read, with its flags', () => {
+  const text = [
+    'Run `switcherooctl launch toon status --relay r`,',
+    'or `switcherooctl launch -g 1 toon-client send --amount 5`.',
+    "Or `X=1 /usr/bin/switcherooctl launch --gpu=1 /opt/bin/toon version --short`,",
+    "or `switcherooctl launch \'switcherooctl launch -g 0 toon-client up --bogus\'`.",
+    'Not `switcherooctl list toon status`, `switcherooctl launch`,',
+    '`switcherooctl launch --bogus toon status`,',
+    'or `switcherooctl launch -g`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
