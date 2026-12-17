@@ -130,6 +130,7 @@ function withoutComment(line) {
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
  * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * A leading `setsid` is read through to the command it runs (see `withoutSetsid`).
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +138,43 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutSetsid(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `setsid` runs, or null when `command` does not
+ * start with a form of it that runs one. `setsid [options] program [arguments ...]`
+ * (util-linux) runs `program` in a new session, so a skill naming
+ * `setsid -w toon status --relay r` names the `status` command and its flag, and they
+ * are checked like a bare `toon status --relay r`. Its only options are the flags
+ * `-c`/`--ctty`, `-f`/`--fork` and `-w`/`--wait` (short ones may be combined), plus
+ * `--` before the program; any other option is not read through.
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutSetsid(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?setsid\s+/
+    : /^(?:\S+\/)?setsid\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+  let rest = command.slice(head[0].length);
+  for (;;) {
+    const option = rest.match(/^(?:--(?:ctty|fork|wait)|-[cfw]+|--)(?:\s+|$)/)?.[0];
+    if (option === undefined) break;
+    rest = rest.slice(option.length);
+    if (option.trim() === '--') break;
+  }
+  return rest === '' || rest.startsWith('-') ? null : rest;
 }
 
 /**
