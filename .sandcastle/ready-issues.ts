@@ -122,6 +122,12 @@ function reasonToSkip(issue: IssueFacts): string | null {
 }
 
 function candidates(): number[] {
+  // Usage is zero arguments (sweep all) or one issue number. A second number used to be
+  // silently dropped, so `ready-issues.ts 123 456` swept only #123 and #456 never started.
+  if (process.argv.length > 3)
+    throw new Error(
+      `Expected at most one issue number, got ${process.argv.slice(2).map((a) => JSON.stringify(a)).join(' ')}.`
+    );
   const only = process.argv[2]?.trim();
   if (only) {
     if (!/^\d+$/.test(only))
