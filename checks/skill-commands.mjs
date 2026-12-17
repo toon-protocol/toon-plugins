@@ -129,7 +129,9 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space or a leading `do`, `then`, `else`, `if`, `elif`, `while`,
+ * `until`, `!` or `time`: the command an `if`/`while`/`until` condition runs is the
+ * skill's to check, exactly like the one after `then` or `do`.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +139,7 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|if|elif|while|until|time|!)\s+)+/, ''));
 }
 
 /**

@@ -459,3 +459,24 @@ test('fails with a clear message on a platform toon publishes no asset for', () 
   assert.throws(() => releasePlatform('darwin', 'x64'), /no release asset for macOS on x86_64/);
   assert.throws(() => releasePlatform('win32', 'x64'), /no release asset for win32/);
 });
+
+test('collects a command run as an `if`/`while`/`until` condition, so it and its flags are checked', () => {
+  const text = [
+    '```',
+    'if toon send x --bogus; then echo ok; fi',
+    'while toon-client channel close --also-bogus; do sleep 1; done',
+    'until ! toon up --bogus; do sleep 1; done',
+    'if echo toon send --not-a-command; then echo ok; fi',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--bogus' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['channel', 'close']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['channel', 'close'], flag: '--also-bogus' },
+  ]);
+});
