@@ -129,7 +129,8 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * `gosu` wrapper with its user spec.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +138,27 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      withoutGosu(command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '')),
+    );
+}
+
+/**
+ * `command` without a leading `gosu` wrapper: `gosu node toon up` steps down to the
+ * `node` user and runs the node, and the command it runs is the skill's to check.
+ * The one word after `gosu` is the user spec (`user`, `user:group`, `uid:gid`), never
+ * the command, so it is consumed even when it spells the binary's name: `gosu toon up`
+ * runs `up` as the `toon` user and names no `toon` command. A leading option
+ * (`gosu --help`) runs no command and is left alone.
+ *
+ * @param {string} command
+ * @returns {string}
+ */
+function withoutGosu(command) {
+  if (!/^gosu(?:\s|$)/.test(command)) return command;
+  const tokens = command.split(/\s+/).filter(Boolean);
+  if (tokens.length < 3 || tokens[1].startsWith('-')) return command;
+  return tokens.slice(2).join(' ').replace(/^(['"])(.*)\1$/, '$2');
 }
 
 /**
