@@ -220,6 +220,13 @@ jobs:
           )
 
           patterns = [
+              # An Authorization header carries its credential encoded or opaque:
+              # Basic is base64(user:token), which matches no token shape below and
+              # is not the exact value, and a token minted fresh during the run is
+              # not in the exact list above at all. Redact the header value itself.
+              (re.compile(
+                  r"(?i)(authorization[\"'\s:=]{0,4}(?:basic|bearer)\s+)[A-Za-z0-9._~+/=-]+"),
+               r"\1***REDACTED***"),
               (re.compile(r"gh[pousr]_[A-Za-z0-9]{16,}"), "***REDACTED***"),
               (re.compile(r"github_pat_[A-Za-z0-9_]{20,}"), "***REDACTED***"),
               (re.compile(r"sk-ant-[A-Za-z0-9_\-]{20,}"), "***REDACTED***"),
