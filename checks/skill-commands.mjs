@@ -153,6 +153,11 @@ export function inlineSpans(text) {
   const runs = /`+/g;
   let open = null;
   for (let run = runs.exec(text); run !== null; run = runs.exec(text)) {
+    if (open === null && isEscaped(text, run.index)) {
+      // `\`` is a literal backtick in CommonMark, not a span opener: pairing it
+      // with the next run would swallow the real span that follows it.
+      continue;
+    }
     if (open === null) {
       open = run;
     } else if (run[0].length === open[0].length) {
@@ -162,6 +167,20 @@ export function inlineSpans(text) {
     }
   }
   return spans;
+}
+
+/**
+ * Whether the character at `index` is backslash-escaped: preceded by an odd
+ * number of backslashes. An even number is escaped backslashes, so the
+ * character after them is itself unescaped.
+ *
+ * @param {string} text
+ * @param {number} index
+ */
+function isEscaped(text, index) {
+  let backslashes = 0;
+  for (let i = index - 1; i >= 0 && text[i] === '\\'; i -= 1) backslashes += 1;
+  return backslashes % 2 === 1;
 }
 
 /**

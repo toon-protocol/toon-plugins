@@ -302,6 +302,15 @@ test('a double-backtick span is one span, and a flag before a full stop or comma
   ]);
 });
 
+test('an escaped backtick is a literal, so the span after it is still collected', () => {
+  const text = 'Write \\` for a backtick, then `toon send --bogus` runs it.';
+
+  assert.deepEqual(inlineSpans(text), ['toon send --bogus']);
+  assert.deepEqual(namedFlags(text, 'toon'), [{ command: ['send'], flag: '--bogus' }]);
+  // An escaped backslash before a run does not escape the run itself.
+  assert.deepEqual(inlineSpans('\\\\`toon send`'), ['toon send']);
+});
+
 test('a flag on a line continued with a backslash is the command\'s', () => {
   const text = ['```sh', 'toon send <to> \\', '  --max-fee 3 \\', '  --relay r', '```'].join('\n');
 
