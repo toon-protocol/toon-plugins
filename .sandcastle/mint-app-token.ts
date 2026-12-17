@@ -127,7 +127,10 @@ const TOKEN_PERMISSIONS = {
  */
 export async function mintAppToken(): Promise<MintedToken> {
   const appId = process.env.APP_ID?.trim();
-  const privateKey = process.env.APP_PRIVATE_KEY;
+  // Trimmed like APP_ID and the ambient GH_TOKEN below: a whitespace-only value (a blank
+  // secret line with spaces) is absent, not a key, so it takes the ambient fallback
+  // instead of dying inside the signer with an opaque OpenSSL error.
+  const privateKey = process.env.APP_PRIVATE_KEY?.trim();
 
   if (!appId || !privateKey) {
     const ambient = process.env.GH_TOKEN?.trim();
