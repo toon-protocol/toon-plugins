@@ -129,7 +129,8 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * `graftcp` wrapper with its options.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +138,50 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      withoutGraftcp(command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '')),
+    );
+}
+
+/**
+ * `command` without a leading `graftcp` wrapper: `graftcp --socks5 127.0.0.1:1080 toon up`
+ * runs the node with its TCP redirected through a SOCKS5 proxy, and the command it runs is
+ * the skill's to check. Options that take an argument consume it, joined
+ * (`--socks5=127.0.0.1:1080`, `-p2233`) or as the next word (`--socks5 127.0.0.1:1080`,
+ * `-p 2233`); a bare `graftcp` runs no command and leaves nothing collectable.
+ *
+ * @param {string} command
+ * @returns {string}
+ */
+function withoutGraftcp(command) {
+  if (!/^graftcp(?:\s|$)/.test(command)) return command;
+  const longWithArg = new Set([
+    '--local-addr', '--local-port', '--local-fifo', '--blackip-file', '--whiteip-file',
+    '--conf-file', '--config', '--socks5', '--socks5_username', '--socks5_password',
+    '--http_proxy', '--select_proxy_mode', '--dns-server', '--username',
+  ]);
+  const shortWithArg = new Set(['a', 'p', 'f', 'b', 'w', 'c', 'u']);
+  const tokens = command.split(/\s+/).filter(Boolean);
+  let i = 1;
+  while (i < tokens.length) {
+    const token = tokens[i];
+    if (token === '--') { i += 1; break; }
+    if (token.startsWith('--')) {
+      const [name] = token.split('=', 1);
+      i += 1;
+      if (!token.includes('=') && longWithArg.has(name)) i += 1;
+      continue;
+    }
+    if (/^-[a-z]+$/.test(token) || /^-[a-z]\S+$/.test(token)) {
+      const flags = token.slice(1);
+      const takesArg = [...flags].findIndex((flag) => shortWithArg.has(flag));
+      i += 1;
+      if (takesArg === flags.length - 1) i += 1;
+      continue;
+    }
+    break;
+  }
+  return tokens.slice(i).join(' ');
 }
 
 /**
