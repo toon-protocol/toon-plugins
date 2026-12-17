@@ -13,7 +13,9 @@
 //     out, because the sandbox image is its own environment;
 //   - a step this runner cannot run faithfully (an `if:` condition, or a `${{ }}`
 //     expression) is skipped, and the skip is reported, never silent;
-//   - `working-directory:` and `env:` on a step are applied to it.
+//   - `working-directory:` and `env:` on a step are applied to it;
+//   - a `continue-on-error: true` step still runs, but its failure is reported
+//     without failing the gate, exactly as it would not fail the CI job.
 //
 // When there is no ci.yml, or no gate job in it, or no runnable step, THE GATE RUNS
 // NOTHING and says so in the log. That is the honest state of a repository with no CI,
@@ -32,6 +34,8 @@ type Sandbox = Awaited<ReturnType<typeof sandcastle.createSandbox>>;
 export interface GateStep {
   readonly name: string;
   readonly command: string;
+  /** The step declared `continue-on-error: true`: run it, but do not fail the gate on it. */
+  readonly continueOnError?: boolean;
 }
 
 export interface GateFailure {
@@ -68,6 +72,7 @@ interface CiStep {
   if?: unknown;
   env?: unknown;
   'working-directory'?: unknown;
+  'continue-on-error'?: unknown;
 }
 
 /** The gate, from the text of ci.yml (`null` when there is no such file). */
@@ -99,6 +104,13 @@ export function gateFromCi(ciYaml: string | null): Gate {
       notes.push(`Skipped "${name}": it uses a \${{ }} expression this runner cannot evaluate.`);
       return;
     }
+    const coe = step['continue-on-error'];
+    if (coe !== undefined && coe !== true && coe !== false && coe !== 'true' && coe !== 'false') {
+      notes.push(
+        `Skipped "${name}": its \`continue-on-error:\` value is not a boolean this runner can evaluate.`
+      );
+      return;
+    }
     let command = step.run.replace(/\n$/, '');
     const env = Object.entries((step.env ?? {}) as Record<string, unknown>);
     if (env.length > 0) {
@@ -107,7 +119,11 @@ export function gateFromCi(ciYaml: string | null): Gate {
     if (typeof step['working-directory'] === 'string') {
       command = `cd ${shellQuote(step['working-directory'])} && ${command}`;
     }
-    steps.push({ name, command });
+    steps.push({
+      name,
+      command,
+      ...(coe === true || coe === 'true' ? { continueOnError: true } : {}),
+    });
   });
 
   if (steps.length === 0) {
@@ -163,6 +179,12 @@ export async function runGate(sandbox: Sandbox, steps: readonly GateStep[]): Pro
             combined.slice(-MAX_OUTPUT_CHARS)
           : combined;
 
+      if (step.continueOnError) {
+        console.log(
+          `  [gate] FAILED at ${step.name} (exit ${result.exitCode}) — continue-on-error, so the gate continues.`
+        );
+        continue;
+      }
       console.log(`  [gate] FAILED at ${step.name} (exit ${result.exitCode}).`);
       return {
         passed: false,

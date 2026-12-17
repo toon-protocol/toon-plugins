@@ -166,3 +166,27 @@ test('a step containing single quotes survives the quoting', async () => {
   assert.equal(result.failure!.exitCode, 3);
   assert.equal(result.failure!.output.trim(), "one quoted it's it's");
 });
+
+test('a continue-on-error step that fails does not fail the gate, and later steps still run', async () => {
+  const { steps } = gateFromCi(
+    'jobs:\n  gate:\n    steps:\n' +
+      '      - name: Advisory\n        continue-on-error: true\n        run: \'false\'\n' +
+      '      - name: Real\n        run: \'true\'\n'
+  );
+  assert.equal(steps[0]!.continueOnError, true);
+  const result = await quietly(() => runGate(dashLikeSandbox(tmpdir()), steps));
+  assert.equal(result.passed, true);
+  assert.deepEqual(result.ran, ['Advisory', 'Real']);
+});
+
+test('a failing step after a continue-on-error failure still fails the gate', async () => {
+  const { steps } = gateFromCi(
+    'jobs:\n  gate:\n    steps:\n' +
+      '      - name: Advisory\n        continue-on-error: true\n        run: \'false\'\n' +
+      '      - name: Real\n        run: exit 3\n'
+  );
+  const result = await quietly(() => runGate(dashLikeSandbox(tmpdir()), steps));
+  assert.equal(result.passed, false);
+  assert.equal(result.failure!.step, 'Real');
+  assert.deepEqual(result.ran, ['Advisory', 'Real']);
+});
