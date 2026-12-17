@@ -127,6 +127,9 @@ const TOKEN_PERMISSIONS = {
  */
 export async function mintAppToken(): Promise<MintedToken> {
   const appId = process.env.APP_ID?.trim();
+  if (appId && !/^\d+$/.test(appId)) {
+    throw new Error(`APP_ID must be the numeric GitHub App id, got ${JSON.stringify(appId)}.`);
+  }
   const privateKey = process.env.APP_PRIVATE_KEY;
 
   if (!appId || !privateKey) {
