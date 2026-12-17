@@ -459,3 +459,16 @@ test('fails with a clear message on a platform toon publishes no asset for', () 
   assert.throws(() => releasePlatform('darwin', 'x64'), /no release asset for macOS on x86_64/);
   assert.throws(() => releasePlatform('win32', 'x64'), /no release asset for win32/);
 });
+
+test('collects a command run under s6-softlimit, so it and its flags are checked', () => {
+  const text = [
+    '```',
+    's6-softlimit -m 268435456 -o 64 toon send --max-fee 10',
+    's6-softlimit toon-client send --amount 5',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [{ command: ['send'], flag: '--max-fee' }]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send']]);
+});

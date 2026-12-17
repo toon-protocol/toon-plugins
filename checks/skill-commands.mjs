@@ -129,7 +129,8 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or an
+ * `s6-softlimit` wrapper with its options.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +138,14 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      command
+        .trimStart()
+        .replace(/^(?:(?:do|then|else|time|!)\s+)+/, '')
+        // `s6-softlimit -m 268435456 toon send ...` runs the binary under resource
+        // limits; every s6-softlimit option takes a value, so strip them with it.
+        .replace(/^s6-softlimit(?:\s+-[acdflmoprst]\s+\S+)*\s+/, ''),
+    );
 }
 
 /**
