@@ -459,3 +459,18 @@ test('fails with a clear message on a platform toon publishes no asset for', () 
   assert.throws(() => releasePlatform('darwin', 'x64'), /no release asset for macOS on x86_64/);
   assert.throws(() => releasePlatform('win32', 'x64'), /no release asset for win32/);
 });
+
+test('collects a command run under `mpiexec`, so it and its flags are checked', () => {
+  const text = [
+    '```',
+    'mpiexec -n 4 toon send x --bogus',
+    'mpiexec --oversubscribe --mca btl tcp -np 2 toon-client channel close --also-bogus',
+    'mpiexec -n 4 echo toon send --not-a-command',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [{ command: ['send'], flag: '--bogus' }]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['channel', 'close']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [{ command: ['channel', 'close'], flag: '--also-bogus' }]);
+});
