@@ -285,6 +285,27 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command behind a leading redirection is read too, with its flags', () => {
+  const text = [
+    '```sh',
+    '>receipt.json toon-client send g.toon.relay --bogus',
+    '2>err.log toon send <to> --also-bogus',
+    '<input.json toon event query --third',
+    '> toon send <to> --not-a-command',
+    '```',
+  ].join('\n');
+
+  // `> toon send ...` redirects into a file called `toon` and runs `send`, so it names
+  // no toon command; the redirections before a command name hide nothing.
+  assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['event', 'query']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--also-bogus' },
+    { command: ['event', 'query'], flag: '--third' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [{ command: ['send'], flag: '--bogus' }]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
