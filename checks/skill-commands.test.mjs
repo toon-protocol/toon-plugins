@@ -148,6 +148,23 @@ test('collects the long flags each named command passes', () => {
   assert.deepEqual(namedFlags(text, 'toon-client'), [{ command: ['send'], flag: '--amount' }]);
 });
 
+test('a backslash-escaped subcommand or flag is still the command\'s, so it is checked', () => {
+  const text = [
+    '```sh',
+    'toon \\send g.toon.relay \\--bogus',
+    'toon send g.toon.relay -\\-also-bogus',
+    // An escaped backslash is a literal one: neither word is what it looks like.
+    'toon \\\\send g.toon.relay \\\\--not-a-flag',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['send'], []]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--bogus' },
+    { command: ['send'], flag: '--also-bogus' },
+  ]);
+});
+
 test('a flag the lowest version lacks fails, and a global flag on the binary passes', async () => {
   const root = repo({
     'plugins/toon-client/skills/sending-with-toon-client/SKILL.md': sendingWithToonClient(

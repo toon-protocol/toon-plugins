@@ -80,7 +80,7 @@ export function namedFlags(text, binary) {
     const command = commandPath(rest);
     const flags = rest
       .split(/\s+/)
-      .map((word) => word.match(/^(--[a-z][a-z0-9-]*)(?:=.*|[.,:]+)?$/)?.[1])
+      .map((word) => shellUnescape(word).match(/^(--[a-z][a-z0-9-]*)(?:=.*|[.,:]+)?$/)?.[1])
       .filter((flag) => flag !== undefined && flag !== '--help');
     return [...new Set(flags)].map((flag) => ({ command, flag }));
   });
@@ -280,10 +280,22 @@ function splitCodeBlocks(text) {
   return { inside: inside.join('\n'), outside: outside.join('\n') };
 }
 
+/**
+ * `word` as the shell passes it: a backslash quotes the character after it, so
+ * `\send` is the subcommand `send` and `\--bogus` is the flag `--bogus`. An
+ * escaped backslash stays one (`\\send` is no subcommand), as in the shell.
+ *
+ * @param {string} word
+ */
+function shellUnescape(word) {
+  return word.replace(/\\(.)/g, '$1');
+}
+
 /** @param {string} rest */
 function commandPath(rest) {
   const path = [];
-  for (const word of rest.split(/\s+/).filter(Boolean)) {
+  for (const raw of rest.split(/\s+/).filter(Boolean)) {
+    const word = shellUnescape(raw);
     if (!/^[a-z-]+$/.test(word) || word.startsWith('-')) break;
     path.push(word);
   }
