@@ -42,10 +42,16 @@ function gh(args: string[]): string {
   return execFileSync('gh', args, { encoding: 'utf8' });
 }
 
-const [owner, repo] = (
-  process.env.GITHUB_REPOSITORY ??
-  gh(['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner']).trim()
-).split('/') as [string, string];
+const nameWithOwner =
+  process.env.GITHUB_REPOSITORY?.trim() ||
+  gh(['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner']).trim();
+const repoParts = nameWithOwner.split('/');
+if (repoParts.length !== 2 || repoParts.some((part) => !/^[^\s/]+$/.test(part))) {
+  throw new Error(
+    `Expected GITHUB_REPOSITORY to be owner/repo, got ${JSON.stringify(nameWithOwner)}.`
+  );
+}
+const [owner, repo] = repoParts as [string, string];
 
 function facts(number: number): IssueFacts {
   const query = `query($owner:String!,$repo:String!,$num:Int!){
