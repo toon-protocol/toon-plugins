@@ -130,6 +130,7 @@ function withoutComment(line) {
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
  * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * A leading `ifne` is read through to the command it runs (see `withoutIfne`).
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +138,43 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutIfne(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `ifne` runs, or null when `command` does not start
+ * with a form of it that runs one. `ifne [-n] command [arguments ...]` (moreutils) runs
+ * `command` when its stdin is non-empty (empty, with `-n`), so a skill naming
+ * `ifne -n toon status --relay r` names the `status` command and its flag, and they are
+ * checked like a bare `toon status --relay r`. An unknown option runs no command here,
+ * so it is not read through.
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutIfne(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?ifne\s+/
+    : /^(?:\S+\/)?ifne\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+  let rest = command.slice(head[0].length);
+  for (;;) {
+    const word = rest.match(/^(\S+)(?:\s+|$)/);
+    if (word === null) return null;
+    rest = rest.slice(word[0].length);
+    if (word[1] === '--') return rest === '' ? null : rest;
+    if (!word[1].startsWith('-') || word[1] === '-') return rest === '' ? word[1] : `${word[1]} ${rest}`;
+    if (!/^-n+$/.test(word[1])) return null;
+  }
 }
 
 /**
