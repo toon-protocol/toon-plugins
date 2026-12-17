@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under mise is read, with its flags', () => {
+  const text = [
+    'Run `mise exec -- toon status --relay r`,',
+    'or `mise x node@20 -- toon-client send --amount 5`.',
+    "Or `X=1 /usr/bin/mise exec -C /srv --raw node@20 -- /opt/bin/toon version --short`,",
+    "or `mise exec -- 'mise exec -- toon-client up --bogus'`.",
+    'Not `mise exec node@20 toon status`, `mise run build`,',
+    '`mise exec --bogus -- toon status`, `mise exec --`,',
+    'or `mise --help exec -- toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
