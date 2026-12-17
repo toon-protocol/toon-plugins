@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under withlock is read, with its flags', () => {
+  const text = [
+    'Run `withlock /tmp/toon.lock toon status --relay r`,',
+    'or `withlock -q -w 5 /tmp/toon.lock toon-client send --amount 5`.',
+    "Or `X=1 /usr/bin/withlock --wait=5 --persistent-lockfile /tmp/toon.lock /opt/bin/toon version --short`,",
+    "or `withlock /tmp/a.lock 'withlock /tmp/b.lock toon-client up --bogus'`.",
+    'Not `withlock --help /tmp/toon.lock toon status`, `withlock -w`,',
+    '`withlock --bogus /tmp/toon.lock toon status`, `withlock /tmp/toon.lock`,',
+    'or `withlock --version toon status`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
