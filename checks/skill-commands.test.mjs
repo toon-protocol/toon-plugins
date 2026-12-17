@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under nsjail is read, with its flags', () => {
+  const text = [
+    'Run `nsjail -Mo --chroot / toon status --relay r`,',
+    'or `nsjail --user 99999 --group 99999 --chroot / -- toon-client send --amount 5`.',
+    "Or `X=1 /usr/bin/nsjail -Mo -c / /opt/bin/toon version --short`,",
+    "or `nsjail -Mo --chroot / -- 'nsjail -Mo --chroot / toon-client up --bogus'`.",
+    'Not `nsjail --help toon status`, `nsjail -Mo --chroot`,',
+    '`nsjail --bogus toon status`,',
+    'or `nsjail -Mo --chroot / --`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
