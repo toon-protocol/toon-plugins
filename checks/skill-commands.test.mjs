@@ -285,6 +285,29 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under schedtool is read, with its flags', () => {
+  const text = [
+    'Run `schedtool -R -p 20 -e toon status --relay r`,',
+    'or `schedtool -B -a0x1 -n 5 -e toon-client send --amount 5`.',
+    "Or `X=1 /usr/bin/schedtool -3 -v -e /opt/bin/toon version --short`,",
+    "or `schedtool -N -e \'schedtool -B -e toon-client up --bogus'`.",
+    'Not `schedtool -h toon status`, `schedtool -B 1234`,',
+    '`schedtool --bogus -e toon status`, `schedtool -B toon status`,',
+    'or `schedtool -p`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
