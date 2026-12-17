@@ -285,6 +285,25 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a bare command written as a list item is read too, with its flags', () => {
+  const text = [
+    '- toon send <to> --bogus',
+    '1. toon-client channel status --also-bogus',
+    '  - [ ] toon version --short',
+    '- someone said toon send is the way',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--bogus' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['channel', 'status']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['channel', 'status'], flag: '--also-bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 

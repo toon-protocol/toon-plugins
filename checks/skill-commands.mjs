@@ -103,7 +103,11 @@ export function namedFlags(text, binary) {
 function namedInvocations(text, binary) {
   const prefix = `${binary} `;
   const inCode = [...inlineSpans(outsideCodeBlocks(text)), ...joinContinuations(insideCodeBlocks(text))];
-  const prose = joinContinuations(outsideCodeBlocks(text)).map((line) => line.trimStart());
+  // A bare command written as a list item (`- toon send ...`, `1. toon send ...`) is
+  // named the same way as one at the start of a prose line, so the marker comes off.
+  const prose = joinContinuations(outsideCodeBlocks(text)).map((line) =>
+    line.trimStart().replace(/^(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/, ''),
+  );
   return [...inCode.map(withoutComment).flatMap(shellCommands), ...prose]
     .filter((command) => command.startsWith(prefix))
     .map((command) => ownWords(command.slice(prefix.length)));
