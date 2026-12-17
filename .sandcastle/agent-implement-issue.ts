@@ -40,13 +40,16 @@ import { fixPrompt, loadGate, runGate } from './run-gate.ts';
 
 const issueNumber: string = (() => {
   const value = process.env.SANDCASTLE_ISSUE_NUMBER?.trim();
-  if (!value || !/^\d+$/.test(value)) {
+  if (!value || !/^\d+$/.test(value) || /^0+$/.test(value)) {
     throw new Error(
-      'SANDCASTLE_ISSUE_NUMBER must be set to a numeric issue number ' +
+      'SANDCASTLE_ISSUE_NUMBER must be set to a positive numeric issue number ' +
         `(got: ${JSON.stringify(process.env.SANDCASTLE_ISSUE_NUMBER)}).`
     );
   }
-  return value;
+  // Canonical form: ready-issues.ts names the branch from the numeric issue
+  // number (sandcastle/issue-7), so "007" here must not build issue-007, whose
+  // open PR the sweep's hasOpenPr check would never see.
+  return value.replace(/^0+(?=\d)/, '');
 })();
 
 const BASE = 'main';
