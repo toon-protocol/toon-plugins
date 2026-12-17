@@ -99,13 +99,24 @@ export function gateFromCi(ciYaml: string | null): Gate {
       notes.push(`Skipped "${name}": it uses a \${{ }} expression this runner cannot evaluate.`);
       return;
     }
+    const workingDirectory = step['working-directory'];
+    if (
+      workingDirectory !== undefined &&
+      (typeof workingDirectory !== 'string' || workingDirectory === '')
+    ) {
+      notes.push(
+        `Skipped "${name}": its working-directory is not a non-empty string, ` +
+          'so this runner cannot run it in the directory it names.'
+      );
+      return;
+    }
     let command = step.run.replace(/\n$/, '');
     const env = Object.entries((step.env ?? {}) as Record<string, unknown>);
     if (env.length > 0) {
       command = `export ${env.map(([k, v]) => `${k}=${shellQuote(String(v))}`).join(' ')} && ${command}`;
     }
-    if (typeof step['working-directory'] === 'string') {
-      command = `cd ${shellQuote(step['working-directory'])} && ${command}`;
+    if (typeof workingDirectory === 'string') {
+      command = `cd ${shellQuote(workingDirectory)} && ${command}`;
     }
     steps.push({ name, command });
   });

@@ -166,3 +166,12 @@ test('a step containing single quotes survives the quoting', async () => {
   assert.equal(result.failure!.exitCode, 3);
   assert.equal(result.failure!.output.trim(), "one quoted it's it's");
 });
+
+test('a step whose working-directory is not a string is skipped, not run in the root', () => {
+  const { steps, notes } = gateFromCi(
+    'jobs:\n  gate:\n    steps:\n      - name: Numbered\n        working-directory: 123\n        run: make\n'
+  );
+  assert.deepEqual(steps, []);
+  assert.match(notes.join('\n'), /Numbered/);
+  assert.match(notes.join('\n'), /working-directory/);
+});
