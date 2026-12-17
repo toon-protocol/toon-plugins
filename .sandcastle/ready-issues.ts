@@ -77,7 +77,7 @@ function facts(number: number): IssueFacts {
 
 /** Issue numbers referenced under a `## Blocked by` heading, up to the next heading. */
 function blockersInBody(body: string): number[] {
-  const section = /^##\s+Blocked by\s*$([\s\S]*?)(?=^##\s|(?![\s\S]))/im.exec(body);
+  const section = /^#{2,3}\s+(?:\*\*)?Blocked by(?:\*\*)?\s*$([\s\S]*?)(?=^#{2,3}\s|(?![\s\S]))/im.exec(body);
   if (!section) return [];
   return [...section[1]!.matchAll(/(?<![\w/])#(\d+)\b/g)].map((m) => Number(m[1]));
 }
