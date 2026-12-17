@@ -444,13 +444,17 @@ function listsSubcommands(help, commandLine) {
 }
 
 /**
- * Whether `help` names `word` as a whole word: not as part of a longer command or flag.
+ * Whether `help` names `word` as a whole word: not as part of a longer command or flag,
+ * and not only inside an angle-bracket placeholder. A placeholder names an argument, not
+ * a command: in `channel open|deposit <amount>|close`, `amount` is what `deposit` takes,
+ * so a skill naming `channel amount` names no subcommand the client has.
  *
  * @param {string} help
  * @param {string} word
  */
 function namesWord(help, word) {
-  return new RegExp(`(^|[^\\w-])${escapeRegExp(word)}(?![\\w-])`).test(help);
+  const named = help.replace(/<[^>]*>/g, ' ');
+  return new RegExp(`(^|[^\\w-])${escapeRegExp(word)}(?![\\w-])`).test(named);
 }
 
 /** @param {string} text `text` as a regular expression that matches it literally. */

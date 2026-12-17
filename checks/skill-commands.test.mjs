@@ -183,6 +183,24 @@ test('a subcommand whose --help exits 0 but shows only its parent\'s help fails'
   ]);
 });
 
+test('a word help names only as an argument placeholder is not a subcommand', async () => {
+  const root = repo({
+    'plugins/toon-client/skills/sending-with-toon-client/SKILL.md': sendingWithToonClient(
+      'Run `toon-client channel status`, not `toon-client channel amount`.',
+    ),
+  });
+  // toon-client 5.0 answers `channel <anything> --help` with the channel help, exiting 0.
+  // `amount` appears there only as the placeholder for what `deposit` takes.
+  const channel = { exitCode: 0, stdout: 'toon-client channel open|deposit <amount>|close|settle|status\n', stderr: '' };
+  const top = { exitCode: 0, stdout: 'Usage: toon-client <command>\n\nCommands:\n  channel\n', stderr: '' };
+  const runHelp = async (_binary, _version, path) => (path.length === 0 ? top : channel);
+
+  assert.deepEqual(await checkRepo(root, runHelp), [
+    'plugins/toon-client/skills/sending-with-toon-client/SKILL.md: `toon-client channel amount` is not' +
+      ' a command of toon-client 5.0.0 (`toon-client channel amount --help` does not name `amount`)',
+  ]);
+});
+
 test('a plain word after a command that lists no subcommands is its argument, not a command', async () => {
   const root = repo({
     'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md': sendingWithToonCli('Run `toon add echo --yes`.'),
