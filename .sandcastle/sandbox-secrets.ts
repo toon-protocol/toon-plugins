@@ -78,8 +78,14 @@ export function readSandcastleEnv(repoDir: string = process.cwd()): Record<strin
     const eq = trimmed.indexOf('=');
     if (eq === -1) continue;
     let value = trimmed.slice(eq + 1).trim();
-    if (value.length >= 2 && (value[0] === '"' || value[0] === "'") && value.at(-1) === value[0]) {
-      value = value.slice(1, -1);
+    if (value[0] === '"' || value[0] === "'") {
+      const end = value.indexOf(value[0], 1);
+      if (end !== -1) value = value.slice(1, end);
+    } else {
+      // An unquoted value ends at a ` #` comment, as in dotenv; a `#` with no
+      // space before it is part of the value.
+      const comment = value.search(/\s#/);
+      if (comment !== -1) value = value.slice(0, comment).trimEnd();
     }
     vars[trimmed.slice(0, eq).trim()] = value;
   }

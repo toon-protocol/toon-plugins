@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { sandboxSecrets } from './sandbox-secrets.ts';
+import { readSandcastleEnv, sandboxSecrets } from './sandbox-secrets.ts';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 test("the sandbox gets the issues-only token as GH_TOKEN, never the host's own", () => {
   const env = sandboxSecrets({
@@ -52,4 +55,17 @@ test('off Actions, an issues-only token written in .sandcastle/.env is used', ()
   const host = { GH_TOKEN: 'ghp_developer_token_that_can_push' };
   assert.equal(sandboxSecrets(host, { SANDBOX_GH_TOKEN: 'github_pat_issues_only' }).GH_TOKEN, 'github_pat_issues_only');
   assert.equal(sandboxSecrets(host, { GH_TOKEN: 'github_pat_older_setup' }).GH_TOKEN, 'github_pat_older_setup');
+});
+
+test('a trailing comment in .sandcastle/.env is not part of the token', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sandcastle-env-'));
+  mkdirSync(join(dir, '.sandcastle'));
+  writeFileSync(
+    join(dir, '.sandcastle', '.env'),
+    'SANDBOX_GH_TOKEN=abc123 # issues only\nGH_TOKEN="def456" # quoted\nOTHER=abc#123\n'
+  );
+  const env = readSandcastleEnv(dir);
+  assert.equal(env.SANDBOX_GH_TOKEN, 'abc123');
+  assert.equal(env.GH_TOKEN, 'def456');
+  assert.equal(env.OTHER, 'abc#123');
 });
