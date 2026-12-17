@@ -105,7 +105,10 @@ export function sandboxSecrets(
   envFile: Record<string, string> = readSandcastleEnv()
 ): Record<string, string> {
   const env: Record<string, string> = {};
-  if (host.CLAUDE_CODE_OAUTH_TOKEN) env.CLAUDE_CODE_OAUTH_TOKEN = host.CLAUDE_CODE_OAUTH_TOKEN;
+  // A whitespace-only value is absent, not a token: forwarding it would
+  // clobber a real token from `.sandcastle/.env` with spaces (see NOTE above).
+  const claudeToken = host.CLAUDE_CODE_OAUTH_TOKEN?.trim();
+  if (claudeToken) env.CLAUDE_CODE_OAUTH_TOKEN = claudeToken;
   if (host.SANDBOX_GH_TOKEN) {
     env.GH_TOKEN = host.SANDBOX_GH_TOKEN;
   } else if (host.GITHUB_ACTIONS === 'true') {

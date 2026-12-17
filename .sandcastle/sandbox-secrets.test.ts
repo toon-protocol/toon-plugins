@@ -53,3 +53,22 @@ test('off Actions, an issues-only token written in .sandcastle/.env is used', ()
   assert.equal(sandboxSecrets(host, { SANDBOX_GH_TOKEN: 'github_pat_issues_only' }).GH_TOKEN, 'github_pat_issues_only');
   assert.equal(sandboxSecrets(host, { GH_TOKEN: 'github_pat_older_setup' }).GH_TOKEN, 'github_pat_older_setup');
 });
+
+test('a whitespace-only CLAUDE_CODE_OAUTH_TOKEN is absent, so it cannot clobber the .env token', () => {
+  const env = sandboxSecrets(
+    { CLAUDE_CODE_OAUTH_TOKEN: '   ', SANDBOX_GH_TOKEN: 'issues-only' },
+    { CLAUDE_CODE_OAUTH_TOKEN: 'from-env-file' }
+  );
+  // No key at all: sandcastle's merge then keeps the `.sandcastle/.env` value
+  // instead of layering spaces over it.
+  assert.equal('CLAUDE_CODE_OAUTH_TOKEN' in env, false);
+  assert.equal(env.GH_TOKEN, 'issues-only');
+});
+
+test('a CLAUDE_CODE_OAUTH_TOKEN padded with whitespace is forwarded trimmed', () => {
+  const env = sandboxSecrets(
+    { CLAUDE_CODE_OAUTH_TOKEN: '  claude-credential\n', SANDBOX_GH_TOKEN: 'issues-only' },
+    {}
+  );
+  assert.equal(env.CLAUDE_CODE_OAUTH_TOKEN, 'claude-credential');
+});
