@@ -130,6 +130,7 @@ function withoutComment(line) {
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
  * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * A leading `nohup` is read through to the command it runs (see `withoutNohup`).
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +138,37 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) => {
+      let rest = command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      for (let first = true; ; first = false) {
+        const inner = withoutNohup(rest, first);
+        if (inner === null) return rest;
+        rest = inner.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, '');
+      }
+    });
+}
+
+/**
+ * The command and arguments a leading `nohup` runs, or null when `command` does not
+ * start with a form of it that runs one. `nohup COMMAND [ARG]...` runs `COMMAND`
+ * ignoring hangup signals, so a skill naming `nohup toon status --relay r` names the
+ * `status` command and its flag, and they are checked like a bare
+ * `toon status --relay r`. It takes no options but `--help`/`--version`, which run no
+ * command, so an option-like first word is not read through; a bare `--` before the
+ * command is skipped, as nohup itself skips it.
+ *
+ * @param {string} command
+ * @param {boolean} assignments whether leading variable assignments may precede it
+ * @returns {string | null}
+ */
+function withoutNohup(command, assignments) {
+  const lead = assignments
+    ? /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:\S+\/)?nohup\s+/
+    : /^(?:\S+\/)?nohup\s+/;
+  const head = command.match(lead);
+  if (head === null) return null;
+  const rest = command.slice(head[0].length).replace(/^--\s+/, '');
+  return rest.startsWith('-') ? null : rest;
 }
 
 /**
