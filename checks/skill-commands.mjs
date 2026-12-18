@@ -129,7 +129,10 @@ function withoutComment(line) {
 
 /**
  * The commands of a shell span or line, split at `|`, `||`, `&&`, `&`, `;`, `(`, `$(` and `)`,
- * each without its leading space or a leading `do`, `then`, `else`, `!` or `time`.
+ * each without its leading space, a leading `do`, `then`, `else`, `!` or `time`, or a
+ * leading `gtimeout` with its options and duration (GNU timeout's name on macOS, where
+ * coreutils installs it with a `g` prefix): `gtimeout 30 toon up` runs `toon up`. A
+ * `gtimeout` with no duration names no command it runs, so it is left as it is.
  *
  * @param {string} line
  * @returns {string[]}
@@ -137,7 +140,14 @@ function withoutComment(line) {
 function shellCommands(line) {
   return line
     .split(/\|\||&&|\$\(|[|&;()]/)
-    .map((command) => command.trimStart().replace(/^(?:(?:do|then|else|time|!)\s+)+/, ''));
+    .map((command) =>
+      command
+        .trimStart()
+        .replace(
+          /^(?:(?:do|then|else|time|!)\s+|(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*gtimeout\s+(?:(?:--foreground|--preserve-status)\s+|(?:-k|--kill-after|-s|--signal)(?:=\S+|\s+\S+)\s+)*(?:\d+(?:\.\d+)?[smhd]?|inf(?:inity)?)\s+)+/,
+          '',
+        ),
+    );
 }
 
 /**

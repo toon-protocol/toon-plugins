@@ -459,3 +459,25 @@ test('fails with a clear message on a platform toon publishes no asset for', () 
   assert.throws(() => releasePlatform('darwin', 'x64'), /no release asset for macOS on x86_64/);
   assert.throws(() => releasePlatform('win32', 'x64'), /no release asset for win32/);
 });
+
+test('a command run under gtimeout is read, with its flags', () => {
+  const text = [
+    'Bound it with `gtimeout 30 toon up --bogus`.',
+    '',
+    '```sh',
+    'gtimeout 30s toon up --bogus',
+    'gtimeout --foreground -k 5 2m toon down --force',
+    'HOME="$D" gtimeout --signal=TERM 10 toon up --bogus',
+    // No duration: gtimeout runs no command here, so nothing is named.
+    'gtimeout toon up --bogus',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['up'], ['up'], ['down'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['up'], flag: '--bogus' },
+    { command: ['up'], flag: '--bogus' },
+    { command: ['down'], flag: '--force' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
