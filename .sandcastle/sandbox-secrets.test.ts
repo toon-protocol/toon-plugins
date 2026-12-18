@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { sandboxSecrets } from './sandbox-secrets.ts';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { readSandcastleEnv, sandboxSecrets } from './sandbox-secrets.ts';
 
 test("the sandbox gets the issues-only token as GH_TOKEN, never the host's own", () => {
   const env = sandboxSecrets({
@@ -52,4 +55,16 @@ test('off Actions, an issues-only token written in .sandcastle/.env is used', ()
   const host = { GH_TOKEN: 'ghp_developer_token_that_can_push' };
   assert.equal(sandboxSecrets(host, { SANDBOX_GH_TOKEN: 'github_pat_issues_only' }).GH_TOKEN, 'github_pat_issues_only');
   assert.equal(sandboxSecrets(host, { GH_TOKEN: 'github_pat_older_setup' }).GH_TOKEN, 'github_pat_older_setup');
+});
+
+test('an export-prefixed or BOM-led .env line still names its key', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sandcastle-env-'));
+  mkdirSync(join(dir, '.sandcastle'));
+  writeFileSync(
+    join(dir, '.sandcastle', '.env'),
+    '\uFEFFexport SANDBOX_GH_TOKEN=issues-only\nexport GH_TOKEN=from-env\n'
+  );
+  const envFile = readSandcastleEnv(dir);
+  assert.equal(envFile.SANDBOX_GH_TOKEN, 'issues-only');
+  assert.equal(sandboxSecrets({}, envFile).GH_TOKEN, 'issues-only');
 });

@@ -72,8 +72,11 @@ export function readSandcastleEnv(repoDir: string = process.cwd()): Record<strin
     return {};
   }
   const vars: Record<string, string> = {};
-  for (const line of content.split('\n')) {
-    const trimmed = line.trim();
+  // A BOM (a Windows editor's save) must not become part of the first key.
+  for (const line of content.replace(/^\uFEFF/, '').split('\n')) {
+    // `export KEY=value` is the same assignment in every dotenv reader; the
+    // prefix is not part of the key.
+    const trimmed = line.trim().replace(/^export\s+/, '');
     if (!trimmed || trimmed.startsWith('#')) continue;
     const eq = trimmed.indexOf('=');
     if (eq === -1) continue;
