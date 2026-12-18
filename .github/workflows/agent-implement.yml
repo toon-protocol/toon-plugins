@@ -224,6 +224,9 @@ jobs:
               (re.compile(r"github_pat_[A-Za-z0-9_]{20,}"), "***REDACTED***"),
               (re.compile(r"sk-ant-[A-Za-z0-9_\-]{20,}"), "***REDACTED***"),
               (re.compile(r"nsec1[a-z0-9]{20,}"), "***REDACTED***"),
+              # a credential embedded in a URL (a git remote or API base a log
+              # line echoes) whose password matches no known token shape above
+              (re.compile(r"((?:https?|ssh)://[^/\s:@]+:)[^@\s/]+(@)"), r"\1***REDACTED***\2"),
               (re.compile(r"-----BEGIN[^-]*PRIVATE KEY-----.*?-----END[^-]*PRIVATE KEY-----",
                           re.DOTALL), "***REDACTED***"),
               (re.compile(
