@@ -147,7 +147,7 @@ export async function mintAppToken(): Promise<MintedToken> {
   const installation = (await githubJson(`/repos/${nameWithOwner()}/installation`, jwt, 'GET')) as {
     id?: number;
   };
-  if (typeof installation.id !== 'number') {
+  if (!Number.isSafeInteger(installation.id) || (installation.id as number) <= 0) {
     throw new Error(
       `GitHub returned no installation id for ${nameWithOwner()} — is the App installed on this repo?`
     );
@@ -164,7 +164,8 @@ export async function mintAppToken(): Promise<MintedToken> {
     'POST',
     { repositories: [repo.slice(repo.indexOf('/') + 1)], permissions: TOKEN_PERMISSIONS }
   )) as { token?: string; repositories?: { full_name?: string }[] };
-  if (!minted.token) {
+  const mintedToken = minted.token?.trim();
+  if (!mintedToken) {
     throw new Error('GitHub returned an installation-token response with no `token` field.');
   }
   const scoped = minted.repositories?.map((r) => r.full_name?.toLowerCase());
@@ -172,5 +173,5 @@ export async function mintAppToken(): Promise<MintedToken> {
     throw new Error(`GitHub did not scope the installation token to ${repo} alone.`);
   }
 
-  return { token: minted.token, source: 'app' };
+  return { token: mintedToken, source: 'app' };
 }
