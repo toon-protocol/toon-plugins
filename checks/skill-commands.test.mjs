@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under s6-chroot is read, with its flags', () => {
+  const text = [
+    'Run `s6-chroot /srv/root toon status --relay r`,',
+    'or `s6-chroot /srv/root toon-client send --amount 5`.',
+    "Or `X=1 /usr/bin/s6-chroot /srv/root /opt/bin/toon version --short`,",
+    'or `s6-chroot /a s6-chroot /b toon-client up --bogus`.',
+    'Not `s6-chroot --bogus /srv/root toon status`, `s6-chroot /srv/root`,',
+    'or `s6-chroot`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
