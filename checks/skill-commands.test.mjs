@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under loopwhilex is read, with its flags', () => {
+  const text = [
+    'Run `loopwhilex toon status --relay r`,',
+    'or `loopwhilex toon-client send --amount 5`.',
+    "Or `X=1 /usr/bin/loopwhilex /opt/bin/toon version --short`,",
+    'or `loopwhilex loopwhilex toon-client up --bogus`.',
+    'Not `loopwhilex --bogus toon status`, `loopwhilex -o 0 toon status`,',
+    'or `loopwhilex`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
