@@ -223,7 +223,7 @@ jobs:
               (re.compile(r"gh[pousr]_[A-Za-z0-9]{16,}"), "***REDACTED***"),
               (re.compile(r"github_pat_[A-Za-z0-9_]{20,}"), "***REDACTED***"),
               (re.compile(r"sk-ant-[A-Za-z0-9_\-]{20,}"), "***REDACTED***"),
-              (re.compile(r"nsec1[a-z0-9]{20,}"), "***REDACTED***"),
+              (re.compile(r"nsec1[a-z0-9]{20,}", re.IGNORECASE), "***REDACTED***"),
               (re.compile(r"-----BEGIN[^-]*PRIVATE KEY-----.*?-----END[^-]*PRIVATE KEY-----",
                           re.DOTALL), "***REDACTED***"),
               (re.compile(
