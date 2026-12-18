@@ -285,6 +285,25 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('collects a command run in a brace group, so it and its flags are checked', () => {
+  const text = [
+    'Group it: `{ toon send g.toon.relay --bogus; }`, or in a function:',
+    '',
+    '```sh',
+    'send_it() { toon-client send g.toon.relay --made-up; }',
+    '{ { toon channel open <peer> --deposit 10; }; }',
+    '```',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['channel', 'open']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--bogus' },
+    { command: ['channel', 'open'], flag: '--deposit' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [{ command: ['send'], flag: '--made-up' }]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
