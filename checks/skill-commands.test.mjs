@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under elglob is read, with its flags', () => {
+  const text = [
+    'Run `elglob files /tmp/*.log toon status --relay r`,',
+    'or `elglob -s -d , files /tmp/*.log toon-client send --amount 5`.',
+    "Or `X=1 /usr/bin/elglob -vsm files /tmp/*.log /opt/bin/toon version --short`,",
+    'or `elglob files /tmp/*.log elglob more /tmp/*.txt toon-client up --bogus`.',
+    'Not `elglob --bogus files /tmp/*.log toon status`, `elglob -d`,',
+    'or `elglob`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
