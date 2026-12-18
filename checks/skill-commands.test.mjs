@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under redirfd is read, with its flags', () => {
+  const text = [
+    'Run `redirfd -w 1 /tmp/log toon status --relay r`,',
+    'or `redirfd -r 0 /tmp/in toon-client send --amount 5`.',
+    "Or `X=1 /usr/bin/redirfd -anb 2 /tmp/log /opt/bin/toon version --short`,",
+    'or `redirfd -w 1 /tmp/log redirfd -w 2 /dev/null toon-client up --bogus`.',
+    'Not `redirfd --bogus 1 /tmp/log toon status`, `redirfd -w 1`,',
+    'or `redirfd`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
