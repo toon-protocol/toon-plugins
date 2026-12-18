@@ -163,9 +163,24 @@ export async function mintAppToken(): Promise<MintedToken> {
     jwt,
     'POST',
     { repositories: [repo.slice(repo.indexOf('/') + 1)], permissions: TOKEN_PERMISSIONS }
-  )) as { token?: string; repositories?: { full_name?: string }[] };
+  )) as { token?: string; expires_at?: string; repositories?: { full_name?: string }[] };
   if (!minted.token) {
     throw new Error('GitHub returned an installation-token response with no `token` field.');
+  }
+  // A token with whitespace in it is not the credential GitHub issued, and one
+  // already at or past its expiry (clock skew, a replayed response) will only
+  // fail at the push this mint exists to save. Refuse both here, where the
+  // error can still name the cause, instead of staging them as the credential.
+  if (minted.token.trim() !== minted.token || /\s/.test(minted.token)) {
+    throw new Error('GitHub returned an installation token containing whitespace.');
+  }
+  if (minted.expires_at !== undefined) {
+    const expires = Date.parse(minted.expires_at);
+    if (!Number.isFinite(expires) || expires <= Date.now()) {
+      throw new Error(
+        `GitHub returned an installation token that is already expired (expires_at ${minted.expires_at}).`
+      );
+    }
   }
   const scoped = minted.repositories?.map((r) => r.full_name?.toLowerCase());
   if (scoped?.length !== 1 || scoped[0] !== repo.toLowerCase()) {
