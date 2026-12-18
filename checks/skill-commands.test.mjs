@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under shift is read, with its flags', () => {
+  const text = [
+    'Run `shift toon status --relay r`,',
+    'or `shift -n 1 toon-client send --amount 5`.',
+    "Or `X=1 /usr/bin/shift -n1 /opt/bin/toon version --short`,",
+    'or `shift -n 2 shift toon-client up --bogus`.',
+    'Not `shift --bogus toon status`, `shift -n 1`,',
+    'or `shift`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
