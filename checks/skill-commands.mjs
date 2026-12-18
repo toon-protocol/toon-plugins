@@ -588,10 +588,10 @@ function realBinaries() {
       const tarball = join(dir, `${target}.tar.gz`);
       // The expected hash comes from this repository, not from the release being checked.
       const expected = pinnedSha256(pins, version, `${target}.tar.gz`);
-      execFileSync('curl', ['-fsSL', '-o', tarball, url]);
+      execFileSync('curl', ['-fsSL', '--connect-timeout', '10', '--max-time', '300', '-o', tarball, url], { timeout: 330_000 });
       const actual = createHash('sha256').update(readFileSync(tarball)).digest('hex');
       if (actual !== expected) throw new Error(`${url} has SHA-256 ${actual}, not the pinned ${expected}.`);
-      execFileSync('tar', ['xzf', tarball, '-C', dir]);
+      execFileSync('tar', ['xzf', tarball, '-C', dir], { timeout: 120_000 });
       return join(dir, target, 'toon');
     }
     if (binary === 'toon-client') {
@@ -603,6 +603,7 @@ function realBinaries() {
       // downloads, and with --ignore-scripts no package code runs. Only the client runs bare.
       execFileSync('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], {
         cwd: dir,
+        timeout: 300_000,
         stdio: ['ignore', 'ignore', 'inherit'],
       });
       return join(dir, 'node_modules', '.bin', 'toon-client');
