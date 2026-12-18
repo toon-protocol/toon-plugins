@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under fdblock is read, with its flags', () => {
+  const text = [
+    'Run `fdblock 3 toon status --relay r`,',
+    'or `fdblock -n 4 toon-client send --amount 5`.',
+    "Or `X=1 /usr/bin/fdblock 3 /opt/bin/toon version --short`,",
+    'or `fdblock 3 fdblock -n 4 toon-client up --bogus`.',
+    'Not `fdblock --bogus 3 toon status`, `fdblock 3`,',
+    'or `fdblock`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
