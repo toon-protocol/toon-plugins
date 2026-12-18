@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under tcpclient is read, with its flags', () => {
+  const text = [
+    'Run `tcpclient relay.example 2000 toon status --relay r`,',
+    'or `tcpclient -T 2+58 relay.example 2001 toon-client send --amount 5`.',
+    "Or `X=1 /usr/bin/tcpclient -q relay.example 2002 /opt/bin/toon version --short`,",
+    'or `tcpclient relay.example 2003 tcpclient relay.example 2004 toon-client up --bogus`.',
+    'Not `tcpclient --bogus relay.example 2000 toon status`, `tcpclient relay.example 2000`,',
+    'or `tcpclient`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
