@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under sslserver is read, with its flags', () => {
+  const text = [
+    'Run `sslserver 0.0.0.0 443 toon status --relay r`,',
+    'or `sslserver -c 10 0.0.0.0 444 toon-client send --amount 5`.',
+    "Or `X=1 /usr/bin/sslserver -v 0.0.0.0 445 /opt/bin/toon version --short`,",
+    'or `sslserver 0.0.0.0 446 sslserver 0.0.0.0 447 toon-client up --bogus`.',
+    'Not `sslserver --bogus 0.0.0.0 443 toon status`, `sslserver 0.0.0.0 443`,',
+    'or `sslserver`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
