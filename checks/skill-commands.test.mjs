@@ -285,6 +285,28 @@ test('a second command after a shell operator is read too, with its own flags', 
   ]);
 });
 
+test('a command run under elgetopt is read, with its flags', () => {
+  const text = [
+    'Run `elgetopt ab:c toon status --relay r`,',
+    'or `elgetopt -D none ab:c toon-client send --amount 5`.',
+    "Or `X=1 /usr/bin/elgetopt ab:c /opt/bin/toon version --short`,",
+    'or `elgetopt ab:c elgetopt ab:c toon-client up --bogus`.',
+    'Not `elgetopt --bogus ab:c toon status`, `elgetopt ab:c`,',
+    'or `elgetopt`.',
+  ].join('\n');
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['status'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['status'], flag: '--relay' },
+    { command: ['version'], flag: '--short' },
+  ]);
+  assert.deepEqual(namedCommands(text, 'toon-client'), [['send'], ['up']]);
+  assert.deepEqual(namedFlags(text, 'toon-client'), [
+    { command: ['send'], flag: '--amount' },
+    { command: ['up'], flag: '--bogus' },
+  ]);
+});
+
 test('prose is not split at a shell operator, only spans and code-block lines are', () => {
   const text = 'A sentence; toon send is named here only in prose (toon x --y).';
 
