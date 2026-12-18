@@ -145,12 +145,14 @@ export async function runGate(sandbox: Sandbox, steps: readonly GateStep[]): Pro
 
   for (const step of steps) {
     console.log(`  [gate] ${step.name}: ${step.command}`);
-    const lines: string[] = [];
+    // Count streamed lines rather than retaining them: only the count decides
+    // what is echoed, and a step's full output can be megabytes.
+    let streamed = 0;
     const result = await sandbox.exec(underBash(step.command), {
       onLine: (line) => {
-        lines.push(line);
+        streamed += 1;
         // Stream sparingly: full build output would bury the runner log.
-        if (lines.length <= 40) console.log(`    | ${line}`);
+        if (streamed <= 40) console.log(`    | ${line}`);
       },
     });
     ran.push(step.name);

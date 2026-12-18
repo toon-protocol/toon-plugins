@@ -166,3 +166,21 @@ test('a step containing single quotes survives the quoting', async () => {
   assert.equal(result.failure!.exitCode, 3);
   assert.equal(result.failure!.output.trim(), "one quoted it's it's");
 });
+
+test('only the first 40 lines of a step are streamed to the runner log', async () => {
+  const echoed: string[] = [];
+  const log = console.log;
+  console.log = (...args: unknown[]) => echoed.push(args.join(' '));
+  try {
+    const result = await runGate(dashLikeSandbox(tmpdir()), [
+      step('for i in $(seq 1 100); do echo "line $i"; done'),
+    ]);
+    assert.equal(result.passed, true);
+  } finally {
+    console.log = log;
+  }
+  const streamed = echoed.filter((line) => line.startsWith('    | '));
+  assert.equal(streamed.length, 40);
+  assert.equal(streamed[0], '    | line 1');
+  assert.equal(streamed[39], '    | line 40');
+});
