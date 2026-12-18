@@ -52,10 +52,15 @@ export interface MintedToken {
  */
 function nameWithOwner(): string {
   const fromEnv = process.env.GITHUB_REPOSITORY?.trim();
-  if (fromEnv) return fromEnv;
-  return execFileSync('gh', ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'], {
-    encoding: 'utf8',
-  }).trim();
+  const repo =
+    fromEnv ||
+    execFileSync('gh', ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'], {
+      encoding: 'utf8',
+    }).trim();
+  if (!/^[^/\s]+\/[^/\s]+$/.test(repo)) {
+    throw new Error(`Expected GITHUB_REPOSITORY as owner/repo, got ${JSON.stringify(repo)}.`);
+  }
+  return repo;
 }
 
 /**
@@ -127,7 +132,7 @@ const TOKEN_PERMISSIONS = {
  */
 export async function mintAppToken(): Promise<MintedToken> {
   const appId = process.env.APP_ID?.trim();
-  const privateKey = process.env.APP_PRIVATE_KEY;
+  const privateKey = process.env.APP_PRIVATE_KEY?.trim() ? process.env.APP_PRIVATE_KEY : undefined;
 
   if (!appId || !privateKey) {
     const ambient = process.env.GH_TOKEN?.trim();
@@ -140,16 +145,17 @@ export async function mintAppToken(): Promise<MintedToken> {
     return { token: ambient, source: 'ambient' };
   }
 
+  const repo = nameWithOwner();
   const jwt = appJwt(appId, privateKey);
 
   // The App is installed org-wide; ask GitHub which installation covers this
   // repo rather than hard-coding an installation id.
-  const installation = (await githubJson(`/repos/${nameWithOwner()}/installation`, jwt, 'GET')) as {
+  const installation = (await githubJson(`/repos/${repo}/installation`, jwt, 'GET')) as {
     id?: number;
   };
   if (typeof installation.id !== 'number') {
     throw new Error(
-      `GitHub returned no installation id for ${nameWithOwner()} — is the App installed on this repo?`
+      `GitHub returned no installation id for ${repo} — is the App installed on this repo?`
     );
   }
 
@@ -157,7 +163,6 @@ export async function mintAppToken(): Promise<MintedToken> {
   // reach every repository it covers. This token is staged inside the agent's
   // sandbox, so ask for this one repository and the three write permissions
   // the runner uses, nothing else.
-  const repo = nameWithOwner();
   const minted = (await githubJson(
     `/app/installations/${installation.id}/access_tokens`,
     jwt,
