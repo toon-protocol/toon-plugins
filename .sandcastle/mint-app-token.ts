@@ -90,6 +90,10 @@ async function githubJson(
 ): Promise<unknown> {
   const res = await fetch(`https://api.github.com${path}`, {
     method,
+    // A stalled connection must fail the mint, not hang the runner before its push:
+    // the token is minted immediately before pushing, so there is no later step to
+    // notice the hang. 30s is far above a healthy GitHub API response.
+    signal: AbortSignal.timeout(30_000),
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     headers: {
       Authorization: `Bearer ${jwt}`,
