@@ -458,4 +458,6 @@ test('picks the release asset for the host platform', () => {
 test('fails with a clear message on a platform toon publishes no asset for', () => {
   assert.throws(() => releasePlatform('darwin', 'x64'), /no release asset for macOS on x86_64/);
   assert.throws(() => releasePlatform('win32', 'x64'), /no release asset for win32/);
+  assert.throws(() => releasePlatform('linux', 'riscv64'), /no release asset for linux on riscv64/);
+  assert.throws(() => releasePlatform('linux', 'arm'), /no release asset for linux on arm/);
 });
