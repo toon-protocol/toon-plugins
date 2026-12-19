@@ -315,9 +315,15 @@ recipient and wraps it under a one-time key, and the wrap (kind `1059`) is what 
    for to in <recipient> <your key>; do
      nak gift wrap -p "$to" < message.json \
        | jq -c '{event: .}' \
-       | toon-client send <ilp-address> --connector <connector-url> --json-body --body - --json
+       | toon-client send <ilp-address> --connector <connector-url> --json-body --body - --json \
+       || { echo "the wrap for $to was not sent" >&2; exit 1; }
    done
    ```
+
+   A wrap that fails stops the loop: without that, a failed recipient wrap followed by a
+   successful copy to yourself ends the loop with exit `0`, and the message looks sent when the
+   recipient never got it. Retry only the wrap that failed; running the whole loop again pays
+   again for, and duplicates, every wrap that already went.
 
    `nak gift wrap` seals with your agent identity (`NOSTR_SECRET_KEY`) and signs the wrap with a
    fresh key, so the relay sees neither the sender nor the text. It notes on stderr which keys it
