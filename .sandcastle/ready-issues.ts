@@ -42,9 +42,15 @@ function gh(args: string[]): string {
   return execFileSync('gh', args, { encoding: 'utf8' });
 }
 
-const [owner, repo] = (
-  process.env.GITHUB_REPOSITORY ??
-  gh(['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner']).trim()
+/** `owner/repo` from the env value, or the fallback when it is absent or blank. A whitespace-only
+ * GITHUB_REPOSITORY is absent, as in mint-app-token.ts / agent-implement-issue.ts: split('/') on it
+ * named owner "   " and no repo, so every GraphQL call went to a repository that cannot exist. */
+export function repositoryName(envValue: string | undefined, fallback: () => string): string {
+  return envValue?.trim() || fallback().trim();
+}
+
+const [owner, repo] = repositoryName(process.env.GITHUB_REPOSITORY, () =>
+  gh(['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'])
 ).split('/') as [string, string];
 
 function facts(number: number): IssueFacts {
@@ -162,4 +168,5 @@ function main() {
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `issues=${json}\n`);
 }
 
-main();
+// Only sweep when run as the script; importing (the tests) must not start one.
+if (process.argv[1]?.endsWith('ready-issues.ts')) main();
