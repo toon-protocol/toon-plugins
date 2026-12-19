@@ -48,6 +48,13 @@ jobs:
       github.event.action == 'closed' ||
       github.event.label.name == 'ready-for-agent'
     runs-on: ubuntu-latest
+    # Bounded like the implement job below: without this, a hung `npm ci` or `gh`
+    # call holds the job for GitHub's six-hour default, the sweep that would start
+    # the next ticket never finishes, and the two-hourly schedule piles more
+    # selects up behind it. Thirty minutes is far past a healthy sweep (npm ci
+    # plus a few `gh` round-trips per candidate, of at most 200), and a timed-out select costs
+    # nothing: no issue has been touched yet, and the next sweep retries.
+    timeout-minutes: 30
     outputs:
       issues: ${{ steps.ready.outputs.issues }}
     steps:
