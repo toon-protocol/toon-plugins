@@ -52,10 +52,19 @@ export interface MintedToken {
  */
 function nameWithOwner(): string {
   const fromEnv = process.env.GITHUB_REPOSITORY?.trim();
-  if (fromEnv) return fromEnv;
-  return execFileSync('gh', ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'], {
-    encoding: 'utf8',
-  }).trim();
+  const name =
+    fromEnv ||
+    execFileSync('gh', ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'], {
+      encoding: 'utf8',
+    }).trim();
+  // Everything below interpolates this into /repos/<owner>/<repo>/... and
+  // splits it at the first slash for the token's repository scope. A value
+  // that is not exactly owner/repo (a bare owner, a/b/c, a padded name)
+  // would otherwise fail as an opaque GitHub 404 or scope mismatch.
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(name)) {
+    throw new Error(`Expected GITHUB_REPOSITORY as owner/repo, got ${JSON.stringify(name)}.`);
+  }
+  return name;
 }
 
 /**
