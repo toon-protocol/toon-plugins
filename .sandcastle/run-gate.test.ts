@@ -166,3 +166,21 @@ test('a step containing single quotes survives the quoting', async () => {
   assert.equal(result.failure!.exitCode, 3);
   assert.equal(result.failure!.output.trim(), "one quoted it's it's");
 });
+
+test('a gate job that is a reusable workflow runs nothing, and says why', () => {
+  const { steps, notes } = gateFromCi(
+    'jobs:\n  gate:\n    uses: ./.github/workflows/reuse.yml\n'
+  );
+  assert.deepEqual(steps, []);
+  assert.match(notes.join('\n'), /reusable workflow/);
+  assert.match(notes.join('\n'), /nothing/i);
+});
+
+test('job-level features the runner cannot reproduce are noted, not silent', () => {
+  const { steps, notes } = gateFromCi(
+    'jobs:\n  gate:\n    needs: lint\n    strategy:\n      matrix:\n        node: [20, 22]\n    steps:\n      - run: make check\n'
+  );
+  assert.deepEqual(steps.map((s) => s.command), ['make check']);
+  assert.match(notes.join('\n'), /`needs:`/);
+  assert.match(notes.join('\n'), /`strategy:`/);
+});

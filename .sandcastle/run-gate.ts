@@ -79,15 +79,24 @@ export function gateFromCi(ciYaml: string | null): Gate {
 
   if (ciYaml === null) return none('There is no .github/workflows/ci.yml on the base branch.');
 
-  const doc = parse(ciYaml) as { jobs?: Record<string, { steps?: CiStep[] }> } | null;
+  const doc = parse(ciYaml) as { jobs?: Record<string, { steps?: CiStep[]; uses?: unknown; strategy?: unknown; needs?: unknown; container?: unknown; services?: unknown }> } | null;
   const jobs = doc?.jobs ?? {};
   const jobName = GATE_JOBS.find((name) => name in jobs);
   if (!jobName) {
     return none('ci.yml has no `gate` or `checks` job.');
   }
 
+  const job = jobs[jobName]!;
+  if (typeof job.uses === 'string') {
+    return none(`The \`${jobName}\` job in ci.yml is a reusable workflow (\`uses: ${job.uses}\`), which this runner cannot execute.`);
+  }
   const steps: GateStep[] = [];
   const notes: string[] = [];
+  for (const feature of ['strategy', 'needs', 'container', 'services'] as const) {
+    if (job[feature] !== undefined) {
+      notes.push(`The \`${jobName}\` job declares \`${feature}:\`, which this runner does not reproduce; its steps run once, without it.`);
+    }
+  }
   (jobs[jobName]?.steps ?? []).forEach((step, index) => {
     if (typeof step.run !== 'string') return; // `uses:` — setup, not a command
     const name = typeof step.name === 'string' ? step.name : `step ${index + 1}`;
