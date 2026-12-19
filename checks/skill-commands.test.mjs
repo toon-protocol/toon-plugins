@@ -459,3 +459,13 @@ test('fails with a clear message on a platform toon publishes no asset for', () 
   assert.throws(() => releasePlatform('darwin', 'x64'), /no release asset for macOS on x86_64/);
   assert.throws(() => releasePlatform('win32', 'x64'), /no release asset for win32/);
 });
+
+test('a command run under nohup or setsid is read too, with its own flags', () => {
+  const text = 'Run `nohup toon send --bogus` or `setsid -- toon version --short`, not `nohup --version`.';
+
+  assert.deepEqual(namedCommands(text, 'toon'), [['send'], ['version']]);
+  assert.deepEqual(namedFlags(text, 'toon'), [
+    { command: ['send'], flag: '--bogus' },
+    { command: ['version'], flag: '--short' },
+  ]);
+});
